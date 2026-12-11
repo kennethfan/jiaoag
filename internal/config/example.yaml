@@ -131,6 +131,10 @@ providers:
     # models:
     #   - deepseek-chat
     #   - deepseek-reasoner
+    # 提示缓存：anthropic 会在 system 与最后一个工具上打断点（ADR-0061）；
+    # OpenAI 兼容端点由服务端自动做前缀缓存，这个开关对它无效。默认开，
+    # 代理网关拒收 cache_control 字段时写 false。
+    # prompt_cache: false
     # 单次尝试的首块超时（秒），默认 120。流式收到首块后改为空闲超时。
     timeout_seconds: 120
     # 只对限流与暂时性失败生效，默认 2；写 0 表示不重试。

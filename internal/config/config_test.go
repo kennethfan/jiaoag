@@ -532,6 +532,36 @@ func TestProviderModelsParsed(t *testing.T) {
 	}
 }
 
+func TestPromptCacheDefaultsAndValidation(t *testing.T) {
+	// 不配视为开启：OpenAI 兼容网关由服务端自动做前缀缓存，Anthropic 需要
+	// 显式断点，默认打开才对两家都合理。
+	cfg, err := Load(writeTemp(t, minimalYAML))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !cfg.Providers[0].PromptCacheEnabled() {
+		t.Fatal("未配置 prompt_cache 时应默认开启")
+	}
+
+	off := strings.Replace(minimalYAML, "    api_key: k", "    api_key: k\n    prompt_cache: false", 1)
+	cfg, err = Load(writeTemp(t, off))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Providers[0].PromptCacheEnabled() {
+		t.Fatal("prompt_cache: false 应关闭")
+	}
+
+	on := strings.Replace(minimalYAML, "    api_key: k", "    api_key: k\n    prompt_cache: true", 1)
+	cfg, err = Load(writeTemp(t, on))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !cfg.Providers[0].PromptCacheEnabled() {
+		t.Fatal("prompt_cache: true 应开启")
+	}
+}
+
 func TestMCPTrustDefaultsToAllow(t *testing.T) {
 	yaml := minimalYAML + `mcp:
   servers:

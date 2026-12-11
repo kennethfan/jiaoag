@@ -36,6 +36,8 @@ CI（`.github/workflows/ci.yml`）在 push 到 `master` 与 PR 时跑两个 job�
 
 一个 provider 可以配多把 key：把 `api_key` 换成 `api_keys` 列表（写法同上，优先于 `api_key`）。请求在这些 key 之间轮询；鉴权失败、额度不足或限流时该 key 进入冷却，后续请求自动跳过，全部 key 都不可用时才报错。单 key 配置行为不变。
 
+提示缓存默认开启：`anthropic` 会在 system 与最后一个工具定义上打 `cache_control: ephemeral` 断点，OpenAI 兼容端点由服务端自动做前缀缓存、无需配置。代理网关严格校验请求体、拒收该字段时写 `providers[].prompt_cache: false` 关掉（ADR-0061）。
+
 执行类工具的资源上限配在 `exec.limits`（`cpu_seconds` / `memory_mb` / `max_files`，0 表示不限制）：Unix 通过 `sh` 包装的 `ulimit` 施加；Windows 用 Job Object 施加 `cpu_seconds` 与 `memory_mb`，并置 `KILL_ON_JOB_CLOSE`，句柄关闭时连带回收整棵进程树（`max_files` 在 Windows 没有对应机制）。命令结束（正常退出、取消、超时）都会统一收掉整棵进程树——Unix 杀进程组、Windows 用 `taskkill /T`——不留孤儿进程。
 
 请求了限制却施加失败（创建 Job、设置限额、把子进程放进 Job 任一环节不成立）会直接报错，而不是静默按无限制运行；不支持的平台（如 32 位 Windows）在审计里标记 `limits_degraded`。
@@ -300,6 +302,7 @@ make demo-mcp
 | v2.59 | `/metrics`：Prometheus 文本（进程 + 库计数），需令牌，只读令牌也可抓（ADR-0058） | ✅ |
 | v2.60 | 数据保留：`jiaoag admin prune` 按会话整块清理过期数据，`storage.retention_days` 可自动跑（ADR-0059） | ✅ |
 | v2.61 | 访问令牌落库：`jiaoag admin token list/create/rotate/revoke`，版本号轮询热更新（Windows 也可），库里只存哈希，`server.token_rate_limit` 按令牌限速（ADR-0060） | ✅ |
+| v2.62 | 提示缓存与工具清单瘦身：`{{tools}}` 只列名字（描述不再重复付两遍），anthropic 在 system 与最后一个工具打 `cache_control` 断点，`providers[].prompt_cache` 可关（ADR-0061） | ✅ |
 | v2.58 | 上下文估算系数跨任务记忆：按 `provider/model` 落库（`token_ratios`），新任务首轮沿用上次校准（ADR-0057） | ✅ |
 
 ## 安全边界

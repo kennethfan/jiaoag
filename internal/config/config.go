@@ -500,6 +500,16 @@ type Provider struct {
 	RPM int `yaml:"rpm"`
 	// TPM 是每分钟 token 数上限（输入+输出估算）；0 表示不限。
 	TPM int `yaml:"tpm"`
+
+	// PromptCache 控制 Anthropic 的 cache_control 断点（system + 工具定义）。
+	// 未配置视为开启；代理网关拒收未知字段时设为 false。
+	// OpenAI 兼容协议的前缀缓存由服务端自动完成，这个开关对它没有影响。
+	PromptCache *bool `yaml:"prompt_cache"`
+}
+
+// PromptCacheEnabled 报告是否发送 Anthropic 的 cache_control 断点。
+func (p Provider) PromptCacheEnabled() bool {
+	return p.PromptCache == nil || *p.PromptCache
 }
 
 // 供应商调用的默认约束。

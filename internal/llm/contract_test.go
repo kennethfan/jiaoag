@@ -187,7 +187,7 @@ data: {"type":"message_stop"}
 					io.WriteString(w, tc.anthropicBody)
 				}))
 				defer srv.Close()
-				checkContract(t, tc, newAnthropic("anthropic", srv.URL, "k", "m", srv.Client()))
+				checkContract(t, tc, newAnthropic("anthropic", srv.URL, "k", "m", srv.Client(), false))
 			})
 		})
 	}
@@ -272,7 +272,7 @@ func TestCrossProviderErrorContract(t *testing.T) {
 
 			anthropicSrv := serve(tc.anthropicBody)
 			defer anthropicSrv.Close()
-			if _, err := newAnthropic("anthropic", anthropicSrv.URL, "k", "m", anthropicSrv.Client()).Chat(context.Background(), Request{}); !errors.Is(err, tc.want) {
+			if _, err := newAnthropic("anthropic", anthropicSrv.URL, "k", "m", anthropicSrv.Client(), false).Chat(context.Background(), Request{}); !errors.Is(err, tc.want) {
 				t.Errorf("anthropic 错误 = %v，期望 %v", err, tc.want)
 			}
 		})

@@ -648,12 +648,20 @@ func (a *Agent) toolSpecs() []llm.ToolSpec {
 	return out
 }
 
+// toolsSection 只列工具名。
+//
+// 描述与 schema 已经随请求体的 Tools 一起发过去了，再在系统提示里复述一遍等于
+// 每个请求都把同一段文本付两次 token（14 个工具约 7KB）。名字仍然保留，是因为
+// 模型在正文里讨论「有哪些工具」时需要一份清单。
 func toolsSection(specs []tools.Spec) string {
-	var b strings.Builder
-	for _, spec := range specs {
-		fmt.Fprintf(&b, "- %s：%s\n", spec.Name, spec.Description)
+	if len(specs) == 0 {
+		return "（当前没有可用工具）"
 	}
-	return strings.TrimRight(b.String(), "\n")
+	names := make([]string, 0, len(specs))
+	for _, spec := range specs {
+		names = append(names, spec.Name)
+	}
+	return strings.Join(names, "、")
 }
 
 // toolUses 取出消息里的工具调用块，按到达顺序返回。

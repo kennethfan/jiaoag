@@ -35,7 +35,7 @@ func New(cfg config.Provider) (Provider, error) {
 		case "openai":
 			adapters = append(adapters, newOpenAI(cfg.Name, cfg.BaseURL, key, cfg.Model, client))
 		case "anthropic":
-			adapters = append(adapters, newAnthropic(cfg.Name, cfg.BaseURL, key, cfg.Model, client))
+			adapters = append(adapters, newAnthropic(cfg.Name, cfg.BaseURL, key, cfg.Model, client, cfg.PromptCacheEnabled()))
 		}
 	}
 

@@ -22,6 +22,9 @@ type anthropicAdapter struct {
 	apiKey  string
 	model   string
 	client  *http.Client
+	// promptCache 决定是否发 cache_control 断点。断点打在 system 与工具定义
+	// 末尾：这两段每次请求逐字节相同，命中后输入 token 按缓存价计。
+	promptCache bool
 }
 
 // defaultAnthropicMaxTokens 是 Anthropic 必填 max_tokens 的兜底值。
@@ -30,8 +33,8 @@ const defaultAnthropicMaxTokens = 4096
 // anthropicVersion 是 Messages API 的版本头，固定值。
 const anthropicVersion = "2023-06-01"
 
-func newAnthropic(name, baseURL, apiKey, model string, client *http.Client) *anthropicAdapter {
-	return &anthropicAdapter{name: name, baseURL: baseURL, apiKey: apiKey, model: model, client: client}
+func newAnthropic(name, baseURL, apiKey, model string, client *http.Client, promptCache bool) *anthropicAdapter {
+	return &anthropicAdapter{name: name, baseURL: baseURL, apiKey: apiKey, model: model, client: client, promptCache: promptCache}
 }
 
 func (a *anthropicAdapter) endpoint() string {
@@ -46,14 +49,14 @@ func (a *anthropicAdapter) endpoint() string {
 // ---- 线格式 ----
 
 type anthRequest struct {
-	Model         string        `json:"model"`
-	MaxTokens     int           `json:"max_tokens"`
-	System        string        `json:"system,omitempty"`
-	Messages      []anthMessage `json:"messages"`
-	Tools         []anthTool    `json:"tools,omitempty"`
-	Temperature   *float64      `json:"temperature,omitempty"`
-	StopSequences []string      `json:"stop_sequences,omitempty"`
-	Stream        bool          `json:"stream,omitempty"`
+	Model         string            `json:"model"`
+	MaxTokens     int               `json:"max_tokens"`
+	System        []anthSystemBlock `json:"system,omitempty"`
+	Messages      []anthMessage     `json:"messages"`
+	Tools         []anthTool        `json:"tools,omitempty"`
+	Temperature   *float64          `json:"temperature,omitempty"`
+	StopSequences []string          `json:"stop_sequences,omitempty"`
+	Stream        bool              `json:"stream,omitempty"`
 }
 
 type anthMessage struct {
@@ -73,10 +76,25 @@ type anthBlock struct {
 	IsError bool    `json:"is_error,omitempty"`
 }
 
+// anthSystemBlock 是 system 的分块写法。cache_control 只在分块形式下可用，
+// 单字符串的 system 无法打断点。
+type anthSystemBlock struct {
+	Type         string            `json:"type"`
+	Text         string            `json:"text"`
+	CacheControl *anthCacheControl `json:"cache_control,omitempty"`
+}
+
+// anthCacheControl 目前只有 ephemeral 一种（5 分钟 TTL，写时 1.25x、
+// 命中后读 0.1x）。
+type anthCacheControl struct {
+	Type string `json:"type"`
+}
+
 type anthTool struct {
-	Name        string          `json:"name"`
-	Description string          `json:"description,omitempty"`
-	InputSchema json.RawMessage `json:"input_schema"`
+	Name         string            `json:"name"`
+	Description  string            `json:"description,omitempty"`
+	InputSchema  json.RawMessage   `json:"input_schema"`
+	CacheControl *anthCacheControl `json:"cache_control,omitempty"`
 }
 
 type anthResponse struct {
@@ -142,23 +160,44 @@ func (a *anthropicAdapter) buildRequest(req Request, stream bool) anthRequest {
 	out := anthRequest{
 		Model:         a.pickModel(req.Model),
 		MaxTokens:     maxTokens,
-		System:        req.System,
 		Messages:      anthropicMessages(req.Messages),
 		Temperature:   req.Temperature,
 		StopSequences: req.Stop,
 		Stream:        stream,
 	}
+	if req.System != "" {
+		out.System = []anthSystemBlock{{
+			Type:         "text",
+			Text:         req.System,
+			CacheControl: a.cacheControl(),
+		}}
+	}
 	if len(req.Tools) > 0 {
 		out.Tools = make([]anthTool, 0, len(req.Tools))
-		for _, t := range req.Tools {
-			out.Tools = append(out.Tools, anthTool{
+		for i, t := range req.Tools {
+			tool := anthTool{
 				Name:        t.Name,
 				Description: t.Description,
 				InputSchema: schemaOrEmptyObject(t.Schema),
-			})
+			}
+			// 断点放在最后一个工具上：缓存覆盖「system + 全部工具」这段
+			// 稳定前缀。Anthropic 单个请求最多 4 个断点，这里用掉 2 个。
+			if i == len(req.Tools)-1 {
+				tool.CacheControl = a.cacheControl()
+			}
+			out.Tools = append(out.Tools, tool)
 		}
 	}
 	return out
+}
+
+// cacheControl 返回本次请求要带的断点；关闭或未配置时返回 nil（omitempty 后
+// 不进请求体）。
+func (a *anthropicAdapter) cacheControl() *anthCacheControl {
+	if !a.promptCache {
+		return nil
+	}
+	return &anthCacheControl{Type: "ephemeral"}
 }
 
 func (a *anthropicAdapter) pickModel(model string) string {

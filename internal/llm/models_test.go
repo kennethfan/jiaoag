@@ -94,7 +94,7 @@ func TestAnthropicModelsAddsV1(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	a := newAnthropic("p", srv.URL, "sk-ant", "m", srv.Client())
+	a := newAnthropic("p", srv.URL, "sk-ant", "m", srv.Client(), false)
 	got, err := a.Models(context.Background())
 	if err != nil {
 		t.Fatalf("Models: %v", err)

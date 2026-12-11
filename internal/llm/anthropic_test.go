@@ -36,7 +36,7 @@ func TestAnthropicChatRequestAndResponseShape(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	a := newAnthropic("test", srv.URL, "sk-ant", "claude-default", srv.Client())
+	a := newAnthropic("test", srv.URL, "sk-ant", "claude-default", srv.Client(), false)
 	req := Request{
 		System: "你是助手",
 		Messages: []Message{
@@ -65,8 +65,10 @@ func TestAnthropicChatRequestAndResponseShape(t *testing.T) {
 	if version != anthropicVersion {
 		t.Fatalf("anthropic-version = %q，期望 %q", version, anthropicVersion)
 	}
-	if got["system"] != "你是助手" {
-		t.Fatalf("system 应为顶层字段，实际 %v", got["system"])
+	if sys, ok := got["system"].([]any); !ok || len(sys) != 1 {
+		t.Fatalf("system 应为分块数组（cache_control 需要分块写法），实际 %v", got["system"])
+	} else if blk := sys[0].(map[string]any); blk["text"] != "你是助手" || blk["type"] != "text" {
+		t.Fatalf("system 分块 = %v", blk)
 	}
 	if got["max_tokens"].(float64) != defaultAnthropicMaxTokens {
 		t.Fatalf("max_tokens = %v，期望默认 %d", got["max_tokens"], defaultAnthropicMaxTokens)
@@ -144,7 +146,7 @@ func TestAnthropicMergesConsecutiveSameRoleMessages(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	a := newAnthropic("test", srv.URL, "k", "m", srv.Client())
+	a := newAnthropic("test", srv.URL, "k", "m", srv.Client(), false)
 	req := Request{Messages: []Message{
 		ToolResultMessage(Block{Kind: BlockToolResult, ToolCallID: "t1", Result: "结果"}),
 		TextMessage(RoleUser, "继续"),
@@ -187,7 +189,7 @@ func TestAnthropicStreamTextAndToolCalls(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	a := newAnthropic("test", srv.URL, "k", "m", srv.Client())
+	a := newAnthropic("test", srv.URL, "k", "m", srv.Client(), false)
 	chunks, err := collectStream(t, a, Request{})
 	if err != nil {
 		t.Fatalf("ChatStream: %v", err)
@@ -243,7 +245,7 @@ func TestAnthropicToolOrdinalsAreDenseAcrossText(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	a := newAnthropic("test", srv.URL, "k", "m", srv.Client())
+	a := newAnthropic("test", srv.URL, "k", "m", srv.Client(), false)
 	chunks, err := collectStream(t, a, Request{})
 	if err != nil {
 		t.Fatalf("ChatStream: %v", err)
@@ -280,7 +282,7 @@ func TestAnthropicErrorClassification(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			a := newAnthropic("test", srv.URL, "k", "m", srv.Client())
+			a := newAnthropic("test", srv.URL, "k", "m", srv.Client(), false)
 			_, err := a.Chat(context.Background(), Request{})
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("errors.Is(%v, %v) = false", err, tc.want)
@@ -298,7 +300,7 @@ func TestAnthropicStreamErrorEvent(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	a := newAnthropic("test", srv.URL, "k", "m", srv.Client())
+	a := newAnthropic("test", srv.URL, "k", "m", srv.Client(), false)
 	_, err := collectStream(t, a, Request{})
 	if !errors.Is(err, ErrTransient) {
 		t.Fatalf("流内 error 事件应归类为 ErrTransient，实际 %v", err)
@@ -312,7 +314,7 @@ func TestAnthropicEndpointAvoidsDoubleV1(t *testing.T) {
 		"https://api.anthropic.com/v1": "https://api.anthropic.com/v1/messages",
 	}
 	for base, want := range cases {
-		if got := newAnthropic("t", base, "", "m", http.DefaultClient).endpoint(); got != want {
+		if got := newAnthropic("t", base, "", "m", http.DefaultClient, false).endpoint(); got != want {
 			t.Fatalf("%s → %s，期望 %s", base, got, want)
 		}
 	}
@@ -328,7 +330,7 @@ func TestAnthropicEmptyToolResultStillSendsContent(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	a := newAnthropic("test", srv.URL, "k", "m", srv.Client())
+	a := newAnthropic("test", srv.URL, "k", "m", srv.Client(), false)
 	if _, err := a.Chat(context.Background(), Request{Messages: []Message{
 		ToolResultMessage(Block{Kind: BlockToolResult, ToolCallID: "t1", Result: ""}),
 	}}); err != nil {
@@ -374,7 +376,7 @@ func TestAnthropicStreamUsesFullInputFromContentBlockStart(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	a := newAnthropic("test", srv.URL, "k", "m", srv.Client())
+	a := newAnthropic("test", srv.URL, "k", "m", srv.Client(), false)
 	chunks, err := collectStream(t, a, Request{})
 	if err != nil {
 		t.Fatalf("ChatStream: %v", err)
@@ -399,7 +401,7 @@ func TestAnthropicStreamDefaultsStopReasonWhenMissing(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	a := newAnthropic("test", srv.URL, "k", "m", srv.Client())
+	a := newAnthropic("test", srv.URL, "k", "m", srv.Client(), false)
 	chunks, err := collectStream(t, a, Request{})
 	if err != nil {
 		t.Fatalf("ChatStream: %v", err)
