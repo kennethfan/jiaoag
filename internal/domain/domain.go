@@ -57,12 +57,15 @@ type Session struct {
 	ID        SessionID
 	Workspace string
 	// Roots 是只读附加根（ADR-0036）：alias 用于 alias:path 前缀。主根不在其中。
-	Roots     []SessionRoot
-	Provider  string
-	Model     string
-	Title     string
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	Roots    []SessionRoot
+	Provider string
+	Model    string
+	Title    string
+	// PromptAppend 是本会话的附加系统提示（用户自己写的，只影响这一条会话）。
+	// 空串表示没有；它追加在项目级提示之后，不能覆盖内置安全边界。
+	PromptAppend string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
 
 // SessionRoot 是会话挂载的只读附加根。

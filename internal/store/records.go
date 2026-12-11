@@ -89,7 +89,45 @@ func (s *Store) UpdateSession(ctx context.Context, sess domain.Session, events [
 	return stored, nil
 }
 
-const sessionColumns = `id, workspace, provider, model, title, created_at, updated_at, roots`
+// SetSessionPrompt 更新会话的附加系统提示，并与事件原子提交。
+// 传空串表示清掉。
+func (s *Store) SetSessionPrompt(ctx context.Context, sess domain.Session, events []domain.Event) ([]domain.Event, error) {
+	if !sess.ID.Valid() {
+		return nil, fmt.Errorf("store: 会话 id 为空")
+	}
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("store: 开始事务: %w", err)
+	}
+	defer tx.Rollback()
+
+	if sess.UpdatedAt.IsZero() {
+		sess.UpdatedAt = domain.Now()
+	}
+	res, err := tx.ExecContext(ctx,
+		`UPDATE sessions SET prompt_append=?, updated_at=? WHERE id=?`,
+		sess.PromptAppend, ts(sess.UpdatedAt), string(sess.ID))
+	if err != nil {
+		return nil, fmt.Errorf("store: 更新会话 %s: %w", sess.ID, err)
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return nil, fmt.Errorf("store: 会话 %s: %w", sess.ID, domain.ErrNotFound)
+	}
+
+	stored, err := appendEventsTx(ctx, tx, sess.ID, events)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("store: 提交会话 %s: %w", sess.ID, err)
+	}
+	return stored, nil
+}
+
+const sessionColumns = `id, workspace, provider, model, title, created_at, updated_at, roots, prompt_append`
 
 // scanSession 扫描一行会话，extra 用于同一行里附加的统计列（会话管理面板）。
 func scanSession(row interface{ Scan(...any) error }, extra ...any) (domain.Session, error) {
@@ -98,13 +136,15 @@ func scanSession(row interface{ Scan(...any) error }, extra ...any) (domain.Sess
 		id               string
 		created, updated string
 		roots            string
+		promptAppend     string
 	)
-	dest := []any{&id, &sess.Workspace, &sess.Provider, &sess.Model, &sess.Title, &created, &updated, &roots}
+	dest := []any{&id, &sess.Workspace, &sess.Provider, &sess.Model, &sess.Title, &created, &updated, &roots, &promptAppend}
 	dest = append(dest, extra...)
 	if err := row.Scan(dest...); err != nil {
 		return domain.Session{}, err
 	}
 	sess.ID = domain.SessionID(id)
+	sess.PromptAppend = promptAppend
 	if roots != "" {
 		if err := json.Unmarshal([]byte(roots), &sess.Roots); err != nil {
 			return domain.Session{}, fmt.Errorf("store: 会话 %s 的附加根损坏: %w", id, err)
@@ -174,7 +214,7 @@ func (s *Store) ListSessions(ctx context.Context) ([]domain.Session, error) {
 // waiting_approval 也算活跃：批准后马上就要落盘，正是最该提醒的时刻。
 func (s *Store) SessionsWithActiveTasks(ctx context.Context) ([]domain.Session, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT DISTINCT s.id, s.workspace, s.provider, s.model, s.title, s.created_at, s.updated_at, s.roots
+		`SELECT DISTINCT s.id, s.workspace, s.provider, s.model, s.title, s.created_at, s.updated_at, s.roots, s.prompt_append
 		 FROM sessions s JOIN tasks t ON t.session_id = s.id
 		 WHERE t.status NOT IN ('completed', 'failed', 'canceled')
 		 ORDER BY s.created_at ASC, s.id ASC`)

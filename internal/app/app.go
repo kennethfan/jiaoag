@@ -261,6 +261,43 @@ func (a *App) UpdateSession(ctx context.Context, id domain.SessionID, provider, 
 	return sess, nil
 }
 
+// maxSessionPromptRunes 限制会话附加提示的长度。
+//
+// 它是常驻系统提示的一部分，每次请求都要付 token；给到 4k 字已经足够写清
+// 「这个会话的约定」，再长就该写进项目里的 .jiaoag/prompts。
+const maxSessionPromptRunes = 4096
+
+// SetSessionPrompt 设置会话的附加系统提示；空串表示清掉。
+//
+// 只影响之后新建的 agent：正在执行的任务按提交时冻结的提示跑完。
+func (a *App) SetSessionPrompt(ctx context.Context, id domain.SessionID, text string) (domain.Session, error) {
+	if a.closedNow() {
+		return domain.Session{}, ErrAppClosed
+	}
+	text = strings.TrimSpace(text)
+	if n := len([]rune(text)); n > maxSessionPromptRunes {
+		return domain.Session{}, fmt.Errorf("附加提示太长（%d 字，上限 %d）", n, maxSessionPromptRunes)
+	}
+	sess, err := a.store.GetSession(ctx, id)
+	if err != nil {
+		return domain.Session{}, err
+	}
+	sess.PromptAppend = text
+	sess.UpdatedAt = domain.Now()
+
+	ev, err := domain.NewEvent(domain.EventSessionPrompted, sess.ID, "",
+		domain.SessionPromptedPayload{Text: text})
+	if err != nil {
+		return domain.Session{}, err
+	}
+	if err := a.commit(func() ([]domain.Event, error) {
+		return a.store.SetSessionPrompt(ctx, sess, []domain.Event{ev})
+	}); err != nil {
+		return domain.Session{}, err
+	}
+	return sess, nil
+}
+
 // SessionSummaries 是会话管理面板的数据源。
 //
 // workspace 为空表示列出全部。计数由存储层一次算出：面板要的是「哪条该留」，

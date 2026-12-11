@@ -255,6 +255,7 @@ func (a *App) newAgent(sess domain.Session, deps *RuntimeDeps, requested []strin
 		SkillsIndex:    catalog.Section(),
 		SkillBodies:    bodies,
 		ProjectPrompts: projectLayers(proj),
+		SessionPrompt:  sess.PromptAppend,
 		MaxRounds:      deps.MaxRounds,
 		WriteApproval:  deps.WriteApproval,
 		ContextBudget:  deps.ContextBudget,

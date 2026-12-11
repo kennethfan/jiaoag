@@ -34,6 +34,8 @@ const (
 	TypeSessionManageResult = "session.manage.result" // S→C
 	TypeSessionRename       = "session.rename"        // C→S
 	TypeSessionRenamed      = "session.renamed"       // S→C
+	TypeSessionPrompt       = "session.prompt"        // C→S，设置会话附加提示
+	TypeSessionPrompted     = "session.prompted"      // S→C
 	TypeSessionDelete       = "session.delete"        // C→S
 	TypeSessionDeleted      = "session.deleted"       // S→C
 	TypeProviderModels      = "provider.models"       // C→S：列出该会话供应商的可用模型
@@ -167,6 +169,12 @@ type SessionUpdatePayload struct {
 	Model     string `json:"model"`
 }
 
+// SessionPromptPayload 设置会话的附加系统提示；Text 为空表示清掉。
+type SessionPromptPayload struct {
+	SessionID string `json:"session_id"`
+	Text      string `json:"text"`
+}
+
 // ProviderModelsPayload 请求列出某个会话所属供应商的可用模型。
 type ProviderModelsPayload struct {
 	SessionID string `json:"session_id"`
@@ -193,8 +201,10 @@ type SessionPayload struct {
 	Provider  string               `json:"provider,omitempty"`
 	Model     string               `json:"model,omitempty"`
 	Title     string               `json:"title,omitempty"`
-	CreatedAt int64                `json:"created_at,omitempty"`
-	UpdatedAt int64                `json:"updated_at,omitempty"`
+	// PromptAppend 是本会话的附加系统提示（用户自己写的，只影响这一条会话）。
+	PromptAppend string `json:"prompt_append,omitempty"`
+	CreatedAt    int64  `json:"created_at,omitempty"`
+	UpdatedAt    int64  `json:"updated_at,omitempty"`
 	// Project 只在 session.created 上出现：工作区里有项目级扩展时带上状态，
 	// 让客户端能提示「发现了但未确认」。
 	Project *ProjectInfo `json:"project,omitempty"`

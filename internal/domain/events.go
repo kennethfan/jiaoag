@@ -23,6 +23,10 @@ const (
 	// 里的标题是创建时的值，之后可能已经改过。
 	EventSessionRenamed EventKind = "session.renamed"
 
+	// EventSessionPrompted 记录会话附加提示的变更。与标题一样，回放要靠它
+	// 把 prompt_append 带回来。
+	EventSessionPrompted EventKind = "session.prompted"
+
 	// 任务状态统一走 task.status{from,to,reason}，不按状态拆成多种类型。
 	EventTaskQueued EventKind = "task.queued"
 	EventTaskStatus EventKind = "task.status"
@@ -120,6 +124,11 @@ type SessionCreatedPayload struct {
 type SessionUpdatedPayload struct {
 	Provider string `json:"provider,omitempty"`
 	Model    string `json:"model"`
+}
+
+// SessionPromptedPayload 记录会话附加提示的变更；空串表示清掉。
+type SessionPromptedPayload struct {
+	Text string `json:"text"`
 }
 
 // SessionRenamedPayload 记录会话标题变更；空标题表示清掉。

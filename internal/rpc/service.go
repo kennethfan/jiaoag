@@ -140,6 +140,23 @@ func (c *Core) SessionRename(ctx context.Context, p Principal, in protocol.Sessi
 	return sessionPayload(sess), nil
 }
 
+func (c *Core) SessionPrompt(ctx context.Context, p Principal, in protocol.SessionPromptPayload) (protocol.SessionPayload, error) {
+	if err := c.guardWrite(p, protocol.TypeSessionPrompt); err != nil {
+		return protocol.SessionPayload{}, err
+	}
+	if c.app == nil {
+		return protocol.SessionPayload{}, &Error{Code: protocol.CodeUnsupported, Message: "服务端尚未接入会话存储"}
+	}
+	if in.SessionID == "" {
+		return protocol.SessionPayload{}, badRequest("缺少 session_id")
+	}
+	sess, err := c.app.SetSessionPrompt(ctx, domain.SessionID(in.SessionID), in.Text)
+	if err != nil {
+		return protocol.SessionPayload{}, badRequest("%s", err)
+	}
+	return sessionPayload(sess), nil
+}
+
 func (c *Core) SessionDelete(ctx context.Context, p Principal, in protocol.SessionDeletePayload) error {
 	if err := c.guardWrite(p, protocol.TypeSessionDelete); err != nil {
 		return err
@@ -503,14 +520,15 @@ func sessionRootsPayload(roots []domain.SessionRoot) []protocol.SessionRootPaylo
 
 func sessionPayload(sess domain.Session) protocol.SessionPayload {
 	return protocol.SessionPayload{
-		ID:        string(sess.ID),
-		Workspace: sess.Workspace,
-		Roots:     sessionRootsPayload(sess.Roots),
-		Provider:  sess.Provider,
-		Model:     sess.Model,
-		Title:     sess.Title,
-		CreatedAt: sess.CreatedAt.UnixMilli(),
-		UpdatedAt: sess.UpdatedAt.UnixMilli(),
+		ID:           string(sess.ID),
+		Workspace:    sess.Workspace,
+		Roots:        sessionRootsPayload(sess.Roots),
+		Provider:     sess.Provider,
+		Model:        sess.Model,
+		Title:        sess.Title,
+		PromptAppend: sess.PromptAppend,
+		CreatedAt:    sess.CreatedAt.UnixMilli(),
+		UpdatedAt:    sess.UpdatedAt.UnixMilli(),
 	}
 }
 

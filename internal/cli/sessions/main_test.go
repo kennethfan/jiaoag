@@ -153,6 +153,33 @@ func TestRenameAndRemove(t *testing.T) {
 	}
 }
 
+func TestSetPrompt(t *testing.T) {
+	opts, _, _, _ := newBackend(t)
+	conn := connect(t, opts)
+	ctx := context.Background()
+
+	sess, err := setPrompt(ctx, conn, "ses_aaaa1111", "只改 docs/")
+	if err != nil {
+		t.Fatalf("setPrompt: %v", err)
+	}
+	if sess.PromptAppend != "只改 docs/" {
+		t.Fatalf("回包附加提示 = %q", sess.PromptAppend)
+	}
+
+	// 短 id 也要能用：resolveID 在 CLI 里做前缀补全，这里验证同一语义。
+	id, err := resolveID(ctx, conn, "ses_aaaa1111")
+	if err != nil {
+		t.Fatalf("resolveID: %v", err)
+	}
+	cleared, err := setPrompt(ctx, conn, id, "")
+	if err != nil {
+		t.Fatalf("清空: %v", err)
+	}
+	if cleared.PromptAppend != "" {
+		t.Fatalf("清空后 = %q", cleared.PromptAppend)
+	}
+}
+
 func TestRemoveRefusesBusySession(t *testing.T) {
 	opts, db, _, _ := newBackend(t)
 	conn := connect(t, opts)

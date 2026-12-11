@@ -72,7 +72,7 @@ func Main() {
 		workspace = fs.String("workspace", "", "按目录筛选（默认当前目录）")
 		dbPath = fs.String("db", "", "直接读取的数据库路径（默认取配置的 storage.db_path）")
 		format = fs.String("format", "text", "输出格式：text | json")
-	case "rm", "rename":
+	case "rm", "rename", "prompt":
 	default:
 		fmt.Fprintf(os.Stderr, "jiaoag sessions: 未知子命令 %q\n\n", command)
 		usage(nil)
@@ -187,6 +187,27 @@ func Main() {
 			return
 		}
 		fmt.Printf("已改名：%s → %s\n", sess.ID, sess.Title)
+	case "prompt":
+		if len(args) < 1 {
+			fatal(errors.New("用法：jiaoag sessions prompt <会话 id> [<附加要求>|-]"))
+		}
+		text := strings.Join(args[1:], " ")
+		if text == "-" {
+			text = ""
+		}
+		id, err := resolveID(ctx, conn, args[0])
+		if err != nil {
+			fatal(err)
+		}
+		sess, err := setPrompt(ctx, conn, id, text)
+		if err != nil {
+			fatal(err)
+		}
+		if sess.PromptAppend == "" {
+			fmt.Printf("已清空附加提示：%s\n", sess.ID)
+			return
+		}
+		fmt.Printf("已设置附加提示：%s\n%s\n", sess.ID, sess.PromptAppend)
 	case "rm":
 		if len(args) != 1 {
 			fatal(errors.New("用法：jiaoag sessions rm <会话 id> -yes"))
@@ -288,11 +309,13 @@ func usage(fs *flag.FlagSet) {
 		Usage: []string{
 			"jiaoag sessions list [-all] [-workspace 目录] [-db 库路径] [-format text|json]",
 			"jiaoag sessions rename <会话 id> <新标题>",
+			"jiaoag sessions prompt <会话 id> <附加要求>",
 			"jiaoag sessions rm <会话 id> -yes",
 		},
 		Commands: []helppkg.Command{
 			{Name: "list", Desc: "列出会话（默认当前目录）"},
 			{Name: "rename", Desc: "改标题，空标题表示清掉"},
+			{Name: "prompt", Desc: "设置会话的附加系统提示（- 表示清空）"},
 			{Name: "rm", Desc: "删除会话，必须显式 -yes"},
 		},
 		Flags: fs,
@@ -300,6 +323,7 @@ func usage(fs *flag.FlagSet) {
 			"jiaoag sessions list",
 			"jiaoag sessions list -all",
 			"jiaoag sessions rename ses_3f2a19c4 修登录超时",
+			"jiaoag sessions prompt ses_3f2a19c4 只改 docs/，不要碰代码",
 			"jiaoag sessions rm ses_3f2a19c4 -yes",
 		},
 	})
@@ -501,6 +525,22 @@ func rename(ctx context.Context, conn *websocket.Conn, id, title string) (protoc
 		return protocol.SessionPayload{}, err
 	}
 	env, err := await(ctx, conn, protocol.TypeSessionRenamed)
+	if err != nil {
+		return protocol.SessionPayload{}, err
+	}
+	var sess protocol.SessionPayload
+	if err := env.Decode(&sess); err != nil {
+		return protocol.SessionPayload{}, err
+	}
+	return sess, nil
+}
+
+// setPrompt 设置会话的附加系统提示；空串表示清掉。
+func setPrompt(ctx context.Context, conn *websocket.Conn, id, text string) (protocol.SessionPayload, error) {
+	if err := send(ctx, conn, protocol.TypeSessionPrompt, protocol.SessionPromptPayload{SessionID: id, Text: text}); err != nil {
+		return protocol.SessionPayload{}, err
+	}
+	env, err := await(ctx, conn, protocol.TypeSessionPrompted)
 	if err != nil {
 		return protocol.SessionPayload{}, err
 	}

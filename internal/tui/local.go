@@ -108,6 +108,13 @@ func (t *localTransport) Send(env protocol.Envelope) error {
 			out, err = t.svc.SessionRename(ctx, t.pr, p)
 			err = t.finish(err, protocol.TypeSessionRenamed, out, out.ID)
 		}
+	case protocol.TypeSessionPrompt:
+		var p protocol.SessionPromptPayload
+		if err = env.Decode(&p); err == nil {
+			var out protocol.SessionPayload
+			out, err = t.svc.SessionPrompt(ctx, t.pr, p)
+			err = t.finish(err, protocol.TypeSessionPrompted, out, out.ID)
+		}
 	case protocol.TypeSessionDelete:
 		var p protocol.SessionDeletePayload
 		if err = env.Decode(&p); err == nil {

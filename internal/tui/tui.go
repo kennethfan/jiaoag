@@ -103,6 +103,7 @@ type Model struct {
 	// renamingSession 非空表示正在输入某会话的新标题：此时输入行的内容不是任务。
 	renamingSession string
 	sessionTitle    string
+	sessionPrompt   string
 	// forcedSkills 是用户点名、要随下一条任务提交的技能；提交后清空。
 	forcedSkills []string
 	// forcedModel 是 /model 选定的、只用于下一条任务的模型；提交后清空。
@@ -863,6 +864,26 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				SessionID: m.sessionID,
 			})
 		}
+		// /prompt <要求> 设置本会话的附加系统提示；不带参数显示当前值，"-" 清空。
+		if text == "/prompt" || strings.HasPrefix(text, "/prompt ") {
+			body := strings.TrimSpace(strings.TrimPrefix(text, "/prompt"))
+			m.input = ""
+			if body == "" {
+				if m.sessionPrompt == "" {
+					m.appendLine("本会话没有附加提示：输入 /prompt <要求> 设置，/prompt - 清空")
+				} else {
+					m.appendLine("本会话的附加提示：" + m.sessionPrompt)
+				}
+				return m, nil
+			}
+			if body == "-" {
+				body = ""
+			}
+			return m, sendCmd(m.conn, protocol.TypeSessionPrompt, protocol.SessionPromptPayload{
+				SessionID: m.sessionID,
+				Text:      body,
+			})
+		}
 		// /rename <标题> 直接改当前会话；不带参数则把现标题填进输入行，
 		// 免去为一句话去开面板再退出来。
 		if text == "/rename" || strings.HasPrefix(text, "/rename ") {
@@ -998,6 +1019,18 @@ func (m *Model) handleEnvelope(env protocol.Envelope) tea.Cmd {
 		m.sessionsPanel = newSessionsPanel(p.Sessions, m.sessionID)
 		return nil
 
+	case protocol.TypeSessionPrompted:
+		var p protocol.SessionPayload
+		if err := env.Decode(&p); err == nil {
+			m.sessionPrompt = p.PromptAppend
+			if p.PromptAppend == "" {
+				m.appendLine("会话附加提示已清空")
+			} else {
+				m.appendLine("会话附加提示已更新（之后的任务生效）：" + compactPrompt(p.PromptAppend))
+			}
+		}
+		return nil
+
 	case protocol.TypeSessionRenamed:
 		var p protocol.SessionPayload
 		if err := env.Decode(&p); err == nil {
@@ -1050,6 +1083,7 @@ func (m *Model) handleEnvelope(env protocol.Envelope) tea.Cmd {
 			}
 			m.sessionID = p.ID
 			m.sessionTitle = p.Title
+			m.sessionPrompt = p.PromptAppend
 			m.sessionProvider, m.sessionModel = p.Provider, p.Model
 			m.status = fmt.Sprintf("会话 %s · %s", p.ID, p.Workspace)
 			m.openTab(p.ID, p.Title, p.Provider, p.Model)
@@ -1245,6 +1279,12 @@ func (m *Model) handleEvent(env protocol.Envelope) tea.Cmd {
 		if err := json.Unmarshal(p.Payload, &s); err == nil && len(s.SharedWorkspace) > 0 {
 			m.appendLine(fmt.Sprintf("⚠ 同一仓库还有会话 %s 在运行（写入有 CAS 保护，命令可能互踩）",
 				strings.Join(s.SharedWorkspace, ", ")))
+		}
+	case string(domain.EventSessionPrompted):
+		// 附加提示可能来自别的客户端或全量重放：以事件为准，别只认回帧。
+		var sp domain.SessionPromptedPayload
+		if err := json.Unmarshal(p.Payload, &sp); err == nil {
+			m.sessionPrompt = sp.Text
 		}
 	case string(domain.EventSessionRenamed):
 		// 改名可能来自别的客户端（例如 jiaoag sessions rename）或全量重放：
@@ -2079,6 +2119,7 @@ func (m *Model) helpRows() [][2]string {
 		{"/new", "新开一条会话（作为新标签，旧会话继续在后台跑）"},
 		{"/sessions", "会话列表：切换、改名、删除"},
 		{"/rename", "改当前会话标题（不带参数则填入输入行）"},
+		{"/prompt", "设本会话的附加系统提示（不带参数看当前值，- 清空）"},
 		{"/trust", "信任并加载项目级扩展（AGENTS.md / .jiaoag）"},
 		{"/untrust", "撤销信任，不再加载项目级扩展"},
 		{"!cmd", "在本机执行命令（不进模型、不审计）"},

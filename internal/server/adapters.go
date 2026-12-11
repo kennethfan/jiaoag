@@ -226,6 +226,25 @@ func (s *Server) handleSessionRename(ctx context.Context, c *clientConn, env pro
 	s.reply(ctx, c, protocol.TypeSessionRenamed, out, p.SessionID)
 }
 
+func (s *Server) handleSessionPrompt(ctx context.Context, c *clientConn, env protocol.Envelope) {
+	if !s.requireCore(ctx, c) {
+		return
+	}
+	var p protocol.SessionPromptPayload
+	if !s.decode(ctx, c, env, &p) {
+		return
+	}
+	if p.SessionID == "" {
+		p.SessionID = env.SessionID
+	}
+	out, err := s.core.SessionPrompt(ctx, c.principal(), p)
+	if err != nil {
+		s.fail(ctx, c, err)
+		return
+	}
+	s.reply(ctx, c, protocol.TypeSessionPrompted, out, p.SessionID)
+}
+
 func (s *Server) handleSessionDelete(ctx context.Context, c *clientConn, env protocol.Envelope) {
 	if !s.requireCore(ctx, c) {
 		return

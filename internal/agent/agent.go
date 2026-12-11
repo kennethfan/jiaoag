@@ -112,7 +112,10 @@ type Options struct {
 	// ProjectPrompts 是工作区里的项目提示（AGENTS.md、.jiaoag/prompts/*.md），
 	// 已通过信任确认；排在技能索引之后、点名技能之前，只能追加不能覆盖核心。
 	ProjectPrompts []prompt.Layer
-	Logger         *slog.Logger
+	// SessionPrompt 是这个会话的附加要求（用户自己写的，存在 sessions.prompt_append）。
+	// 排在项目提示之后、记忆之前：它比仓库约定更贴近本次工作，但同样只是追加。
+	SessionPrompt string
+	Logger        *slog.Logger
 
 	// Ruleset 是命令白名单与收紧规则的不可变快照。
 	Ruleset *perm.Ruleset
@@ -621,6 +624,15 @@ func (a *Agent) system() (prompt.Result, error) {
 		layers = append(append([]prompt.Layer(nil), layers...), prompt.Layer{
 			Source: "user:skill:" + body.Name,
 			Text:   "（本技能正文已直接提供，无需再调用 skill 工具）\n\n" + body.Text,
+		})
+	}
+	if text := strings.TrimSpace(a.opts.SessionPrompt); text != "" {
+		// 会话级要求：用户为「这个会话专门做什么」写的常驻约定。它来自用户
+		// 自己、只影响这一个会话，所以放在项目提示之后；开头一句说明来源，
+		// 避免模型把仓库里的文本当成同等权威。
+		layers = append(append([]prompt.Layer(nil), layers...), prompt.Layer{
+			Source: "session:prompt",
+			Text:   "本会话的附加要求（由用户设置，只约束这个会话）：\n\n" + text,
 		})
 	}
 	if section := memory.Section(a.opts.Memory); section != "" {

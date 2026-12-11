@@ -438,6 +438,8 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		case protocol.TypeSessionManage:
 			s.handleSessionManage(ctx, c, env)
 
+		case protocol.TypeSessionPrompt:
+			s.handleSessionPrompt(ctx, c, env)
 		case protocol.TypeSessionRename:
 			s.handleSessionRename(ctx, c, env)
 
@@ -476,6 +478,7 @@ func isWriteCommand(typ string) bool {
 	case protocol.TypeSessionCreate,
 		protocol.TypeSessionUpdate,
 		protocol.TypeSessionRename,
+		protocol.TypeSessionPrompt,
 		protocol.TypeSessionDelete,
 		protocol.TypeTaskSubmit,
 		protocol.TypeTaskCancel,
