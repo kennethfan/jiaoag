@@ -291,8 +291,9 @@ func TestApprovalURLCarriesLinkBuilderResult(t *testing.T) {
 	defer srv.Close()
 
 	d := notify.New([]notify.Hook{{Name: "ops", URL: srv.URL, Timeout: 2 * time.Second}}, quietLogger())
-	d.SetLinkBuilder(func(approvalID, sessionID string) string {
-		return "https://jiaog.example.com/m/a/" + approvalID + "?s=" + sessionID
+	d.SetLinkBuilder(func(approvalID, sessionID string) (string, string) {
+		path := "/m/a/" + approvalID + "?s=" + sessionID
+		return "https://jiaog.example.com" + path, path
 	})
 	d.Observe(mustEvent(t, domain.EventApprovalRequested, "ses_1", "tsk_1",
 		domain.ApprovalRequestedPayload{ApprovalID: "apr_link", Kind: domain.ApprovalDiff}))
@@ -326,5 +327,35 @@ func TestApprovalURLMissingWithoutLinkBuilder(t *testing.T) {
 	}
 	if rec.payloads[0].ApprovalURL != "" {
 		t.Fatalf("没配链接生成器时不该有 approval_url，得到 %q", rec.payloads[0].ApprovalURL)
+	}
+	if rec.payloads[0].ApprovalPath != "" {
+		t.Fatalf("没配链接生成器时不该有 approval_path，得到 %q", rec.payloads[0].ApprovalPath)
+	}
+}
+
+// 没有 public_url 的部署只能给相对路径：接收端自己拼主机名。
+func TestApprovalPathUsedWhenNoPublicURL(t *testing.T) {
+	rec := &recorder{}
+	srv := httptest.NewServer(rec.handler(http.StatusOK))
+	defer srv.Close()
+
+	d := notify.New([]notify.Hook{{Name: "ops", URL: srv.URL, Timeout: 2 * time.Second}}, quietLogger())
+	d.SetLinkBuilder(func(approvalID, sessionID string) (string, string) {
+		return "", "/m/a/" + approvalID
+	})
+	d.Observe(mustEvent(t, domain.EventApprovalRequested, "ses_1", "tsk_1",
+		domain.ApprovalRequestedPayload{ApprovalID: "apr_path", Kind: domain.ApprovalDiff}))
+	d.Close()
+
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	if len(rec.payloads) != 1 {
+		t.Fatalf("期望 1 条通知，得到 %d", len(rec.payloads))
+	}
+	if rec.payloads[0].ApprovalURL != "" {
+		t.Fatalf("没有 public_url 时不该有 approval_url，得到 %q", rec.payloads[0].ApprovalURL)
+	}
+	if want := "/m/a/apr_path"; rec.payloads[0].ApprovalPath != want {
+		t.Fatalf("approval_path 期望 %q，得到 %q", want, rec.payloads[0].ApprovalPath)
 	}
 }

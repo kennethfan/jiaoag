@@ -22,7 +22,7 @@ server:
   token: file:~/.config/jiaoag/token
   tls_cert: ~/.config/jiaoag/tls/cert.pem
   tls_key: ~/.config/jiaoag/tls/key.pem
-  # 外部能访问到的地址；配了它 webhook 才会带 approval_url
+  # 外部能访问到的地址（不一定是公网，局域网/Tailscale 地址同样可以）
   public_url: https://jiaoag.example.com
   # 可选：不配则自动生成 32 字节到数据目录的 approval.secret（0600）
   # approval_secret: file:~/.local/share/jiaoag/approval.secret
@@ -35,6 +35,10 @@ server:
 ```
 https://jiaoag.example.com/m/a/v1.eyJhcHByb3ZhbF9pZCI...
 ```
+
+没有 `public_url` 也能用：票据照样生成，通知里改给相对路径
+`approval_path: /m/a/<票据>`，由接收端（IM 机器人、脚本）自己拼主机名。
+适合「地址不稳定、不想写死在配置里」，或想先看通知再决定从哪个入口打开。
 
 注意事项：
 
@@ -76,7 +80,8 @@ https://jiaoag.example.com/m/a/v1.eyJhcHByb3ZhbF9pZCI...
 
 | 现象 | 原因 |
 |---|---|
-| webhook 里没有 `approval_url` | 没配 `server.public_url` |
+| webhook 里只有 `approval_path` | 没配 `server.public_url`：自己拼成 `http(s)://<主机>:<端口>/m/a/<票据>` |
+| webhook 里两个都没有 | 没有票据密钥（`approval.secret` 读不出来），看启动日志 |
 | 页面 404 | 票据被截断（IM 客户端改写链接）、签名不匹配、或换了数据目录导致密钥不同 |
 | 点了批准没反应 | 票据过期，或页面与 `public_url` 的域名不同（Origin 不匹配） |
 | 手机上 `ws` 握手 403 | `public_url` 的主机名与实际访问域名不一致 |

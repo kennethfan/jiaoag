@@ -24,9 +24,11 @@ server:
   # 自签证书可用 openssl 生成，连接时 TUI 加 -insecure（见 docs/tls.md）。
   # tls_cert: ~/.config/jiaoag/tls/cert.pem
   # tls_key: ~/.config/jiaoag/tls/key.pem
-  # 移动端审批（ADR-0063）：配了 public_url 才会在 webhook 里带 approval_url，
-  # 链接形如 <public_url>/m/a/<票据>。票据只能批准「这一次」，默认 30 分钟过期。
-  # public_url: https://jiaoag.example.com
+  # 移动端审批（ADR-0063）：配了 public_url 时 webhook 带绝对链接
+  # <public_url>/m/a/<票据>；不配则带相对路径 approval_path，由接收端拼主机名。
+  # 地址不一定是公网，局域网或 Tailscale 地址同样可用。
+  # 票据只能批准「这一次」，默认 30 分钟过期。
+  # public_url: http://192.168.1.20:8788
   # approval_secret: file:~/.local/share/jiaoag/approval.secret   # 不配则自动生成
   # approval_ticket_ttl: 30m                                     # 范围 1m–24h
 

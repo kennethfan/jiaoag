@@ -138,6 +138,10 @@ type Payload struct {
 	// ApprovalURL 是手机上可以直接打开的审批链接（只在配了 server.public_url
 	// 时才有）。链接本身携带一条票据，等价于「能批这一条」的能力。
 	ApprovalURL string `json:"approval_url,omitempty"`
+	// ApprovalPath 是没有 server.public_url 时给接收端的相对路径（形如
+	// /m/a/<ticket>）：由知道主机名的一方自己拼出完整地址。有 ApprovalURL
+	// 时不会重复给。
+	ApprovalPath string `json:"approval_path,omitempty"`
 	// Prompt 是任务提示词的前 maxPromptRunes 个字，用来在手机上认出任务。
 	Prompt string `json:"prompt_excerpt,omitempty"`
 }
@@ -161,9 +165,9 @@ type Dispatcher struct {
 	prompts map[string]string
 	seen    map[string]time.Time
 	closed  bool
-	// link 把 (approvalID, sessionID) 变成手机可打开的绝对链接；未配置时
-	// 为 nil，通知里就不带 approval_url。
-	link func(approvalID, sessionID string) string
+	// link 把 (approvalID, sessionID) 变成审批入口：(绝对链接, 相对路径)。
+	// 未配置 public_url 时绝对链接为空、只给相对路径；完全没密钥时为 nil。
+	link func(approvalID, sessionID string) (url, path string)
 }
 
 // New 构造分发器。hooks 为空时返回 nil，调用方按 nil 安全处理。
@@ -187,9 +191,10 @@ func New(hooks []Hook, log *slog.Logger) *Dispatcher {
 	return d
 }
 
-// SetLinkBuilder 配置移动端审批链接的生成器。nil 表示不生成链接（未配
-// server.public_url 的部署）。只应在启动装配阶段调用。
-func (d *Dispatcher) SetLinkBuilder(fn func(approvalID, sessionID string) string) {
+// SetLinkBuilder 配置移动端审批链接的生成器：返回 (绝对链接, 相对路径)，
+// 没有对外地址时绝对链接留空、只给相对路径。nil 表示不生成（没有票据密钥）。
+// 只应在启动装配阶段调用。
+func (d *Dispatcher) SetLinkBuilder(fn func(approvalID, sessionID string) (url, path string)) {
 	if d == nil {
 		return
 	}
@@ -199,12 +204,12 @@ func (d *Dispatcher) SetLinkBuilder(fn func(approvalID, sessionID string) string
 }
 
 // linkFor 在持锁后调用，避免和 SetLinkBuilder 竞争。
-func (d *Dispatcher) linkFor(approvalID, sessionID string) string {
+func (d *Dispatcher) linkFor(approvalID, sessionID string) (url, path string) {
 	d.mu.Lock()
 	fn := d.link
 	d.mu.Unlock()
 	if fn == nil {
-		return ""
+		return "", ""
 	}
 	return fn(approvalID, sessionID)
 }
@@ -233,18 +238,23 @@ func (d *Dispatcher) Observe(ev domain.Event) {
 			d.log.Debug("审批通知已推过，跳过", "approval", p.ApprovalID)
 			return
 		}
+		linkURL, linkPath := d.linkFor(string(p.ApprovalID), string(ev.SessionID))
+		if linkURL != "" {
+			linkPath = "" // 有绝对链接时不再重复给相对路径
+		}
 		d.enqueue(Payload{
-			Event:       string(ev.Type),
-			Kind:        KindApproval,
-			Severity:    SeverityOf(KindApproval),
-			DedupeKey:   key,
-			At:          ev.At.UnixMilli(),
-			SessionID:   string(ev.SessionID),
-			TaskID:      string(ev.TaskID),
-			ApprovalID:  string(p.ApprovalID),
-			Tool:        approvalTool(p),
-			Prompt:      d.promptFor(string(ev.TaskID)),
-			ApprovalURL: d.linkFor(string(p.ApprovalID), string(ev.SessionID)),
+			Event:        string(ev.Type),
+			Kind:         KindApproval,
+			Severity:     SeverityOf(KindApproval),
+			DedupeKey:    key,
+			At:           ev.At.UnixMilli(),
+			SessionID:    string(ev.SessionID),
+			TaskID:       string(ev.TaskID),
+			ApprovalID:   string(p.ApprovalID),
+			Tool:         approvalTool(p),
+			Prompt:       d.promptFor(string(ev.TaskID)),
+			ApprovalURL:  linkURL,
+			ApprovalPath: linkPath,
 		})
 	case domain.EventTaskStatus:
 		var p domain.TaskStatusPayload

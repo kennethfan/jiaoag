@@ -298,6 +298,7 @@ make demo-mcp
 | v2.54 | 键盘选择复制：`ctrl+y` 进入，hjkl/方向键移动、`v` 起选、`y` 复制，坐标用内容行号可跨屏（修订 ADR-0054） | ✅ |
 | v2.64 | 会话级附加提示：`/prompt` 与 `jiaoag sessions prompt` 给单个会话常驻一段系统提示，粘性生效、随任务冻结进 hash（ADR-0062） | ✅ |
 | v2.65 | 移动端审批：一次性票据 + `/m/a/<票据>` 手机页，webhook 带 `approval_url`，只能批这一次（ADR-0063） | ✅ |
+| v2.66 | 移动端审批不依赖 `public_url`：始终签发票据，未配时 webhook 给相对路径 `approval_path`，由接收端拼主机名 | ✅ |
 | v2.63 | TUI 输入历史：`↑`/`↓` 翻阅已提交的 prompt 与本机命令，首次翻阅保留草稿；顺带修大写字母被丢弃 | ✅ |
 | v2.55 | Web 端 `/ps`：底部「进程」列全部会话的后台进程，可停止 / 终止孤儿 / 删记录，与 TUI 共用同一套 rpc（修订 ADR-0052） | ✅ |
 | v2.56 | 附加根的项目级扩展：`AGENTS.md` / `.jiaoag/` / `MEMORY.md` 与主根一起发现、一次确认；同名技能与 MCP 由主根胜出，`/mcp` 显示 `project:lib`（ADR-0055） | ✅ |

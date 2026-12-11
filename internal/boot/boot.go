@@ -198,21 +198,26 @@ func Open(ctx context.Context, opts Options) (*Stack, error) {
 		return fail(err)
 	}
 	stack.ApprovalSecret = secret
-	// 只有配了 public_url 才生成手机链接：没有对外地址时拼出来的链接只会误导。
-	if stack.notify != nil && cfg.Server.PublicURL != "" && len(secret) > 0 {
+	// 票据总是生成：没有 public_url 时只给相对路径，让知道主机名的一方
+	// （IM 机器人、脚本）自己拼出完整地址。没有密钥才完全不生成。
+	if stack.notify != nil && len(secret) > 0 {
 		base := strings.TrimRight(cfg.Server.PublicURL, "/")
 		ttl := cfg.Server.ApprovalTicketTTLDuration()
-		stack.notify.SetLinkBuilder(func(approvalID, sessionID string) string {
+		stack.notify.SetLinkBuilder(func(approvalID, sessionID string) (string, string) {
 			raw, err := ticketpkg.Issue(secret, ticketpkg.Ticket{
 				ApprovalID: approvalID,
 				SessionID:  sessionID,
 				Expires:    time.Now().Add(ttl),
 			})
 			if err != nil {
-				log.Warn("生成审批链接失败", "approval", approvalID, "err", err)
-				return ""
+				log.Warn("生成审批票据失败", "approval", approvalID, "err", err)
+				return "", ""
 			}
-			return base + "/m/a/" + raw
+			path := "/m/a/" + raw
+			if base == "" {
+				return "", path
+			}
+			return base + path, path
 		})
 	}
 

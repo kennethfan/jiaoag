@@ -57,7 +57,7 @@ notify:
 - `tool` 取审批对象里最有辨识度的东西：外部工具看工具名，命令看 `argv[0]`，
   写入看路径。
 - `prompt_excerpt` 是任务提示词压成一行后的前 120 字。
-- `approval_url` 只在配了 `server.public_url` 时出现：手机上打开就是这一条审批的裁决页（一次性票据，默认 30 分钟，只能批这一次）。见 [`docs/mobile-approval.md`](mobile-approval.md)。
+- `approval_url` 只在配了 `server.public_url` 时出现：手机上打开就是这一条审批的裁决页（一次性票据，默认 30 分钟，只能批这一次）。没配 `public_url` 时改给相对路径 `approval_path`（形如 `/m/a/<票据>`），由接收端自己拼主机名——两者不会同时出现。见 [`docs/mobile-approval.md`](mobile-approval.md)。
 - 终态通知带 `status`（`completed` / `failed` / `canceled`），不带 `approval_id`。
 
 ### 验签
