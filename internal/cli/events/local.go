@@ -12,8 +12,9 @@ import (
 	"github.com/kennethfan/jiaoag/internal/store"
 )
 
-// localPollInterval 是直连模式下的事件轮询间隔，与跨运行时的事件 tail 同语义：
-// 读的人不知道写的人是谁，只能按 seq 增量查库。
+// localPollInterval 是直连模式的默认轮询间隔，与跨运行时的事件 tail 同语义：
+// 读的人不知道写的人是谁，只能按 seq 增量查库。-interval 更大时以它为准
+// （想少读库的人可以调到 5s），但不会低于 100ms。
 const localPollInterval = 250 * time.Millisecond
 
 // runLocal 直接读数据库导出事件与审计，不经过服务端。
@@ -31,13 +32,23 @@ func runLocal(ctx context.Context, db *store.Store, path string, opts options) e
 			return fmt.Errorf("数据库 %s 里还没有会话", path)
 		}
 		sessionID = string(sessions[0].ID)
-	}
-
-	if opts.sessionID != "" {
-		// 本地直连不做 id 前缀补全：查不到就报错，不要安静导出 0 行。
-		if _, err := db.GetSession(ctx, domain.SessionID(opts.sessionID)); err != nil {
-			return fmt.Errorf("events: 找不到会话 %s（直接读库只接受完整 id）: %w", opts.sessionID, err)
+	} else {
+		// 列表里显示的是短 id，手抄完整 id 没有意义：和 `jiaoag sessions` 一样
+		// 接受唯一前缀。
+		summaries, err := db.ListSessionSummaries(ctx, "")
+		if err != nil {
+			return err
 		}
+		ids := make([]string, 0, len(summaries))
+		for _, s := range summaries {
+			ids = append(ids, string(s.ID))
+		}
+		resolved, err := resolveSessionPrefix(ids, opts.sessionID)
+		if err != nil {
+			// 外层 fatal 已经带 "jiaoag events:" 前缀，这里不要再加一层。
+			return err
+		}
+		sessionID = resolved
 	}
 
 	seqHead, err := db.LastSeq(ctx, domain.SessionID(sessionID))
@@ -68,6 +79,11 @@ func runLocal(ctx context.Context, db *store.Store, path string, opts options) e
 
 	fmt.Fprintf(os.Stderr, "直接读取 %s\n", path)
 	fmt.Fprintf(os.Stderr, "会话 %s，事件从 seq=%d 起，审计从 id=%d 起\n", sessionID, last, cursor)
+
+	poll := opts.interval
+	if !opts.intervalSet || poll <= 0 {
+		poll = localPollInterval
+	}
 
 	out, err := newPrinter(opts)
 	if err != nil {
@@ -140,7 +156,7 @@ func runLocal(ctx context.Context, db *store.Store, path string, opts options) e
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-time.After(localPollInterval):
+		case <-time.After(poll):
 		}
 	}
 }

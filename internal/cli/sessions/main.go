@@ -87,6 +87,13 @@ func Main() {
 
 	// 子命令自己的标志仍要写在位置参数前面：flag 遇到第一个非标志就停。
 	_ = fs.Parse(rest[1:])
+
+	// 输出格式是用法问题，和 events 一样按 exit 2 处理：别等到读了库才报。
+	if command == "list" && *format != "text" && *format != "json" {
+		fmt.Fprintf(os.Stderr, "jiaoag sessions: 未知输出格式 %q（text | json）\n", *format)
+		usage(nil)
+		os.Exit(2)
+	}
 	args := fs.Args()
 
 	// 子命令后的写法优先，其次才是子命令前的。
@@ -160,9 +167,6 @@ func Main() {
 			}
 			fmt.Println(string(out))
 			return
-		}
-		if *format != "text" {
-			fatal(fmt.Errorf("未知输出格式 %q（text | json）", *format))
 		}
 		printTable(summaries)
 	case "rename":
@@ -282,7 +286,7 @@ func usage(fs *flag.FlagSet) {
 	helppkg.Write(os.Stdout, helppkg.Spec{
 		Summary: "jiaoag sessions 在会话之外列出、改名、删除会话。",
 		Usage: []string{
-			"jiaoag sessions list [-all] [-workspace 目录] [-format text|json]",
+			"jiaoag sessions list [-all] [-workspace 目录] [-db 库路径] [-format text|json]",
 			"jiaoag sessions rename <会话 id> <新标题>",
 			"jiaoag sessions rm <会话 id> -yes",
 		},
@@ -469,9 +473,6 @@ func printSummaries(summaries []protocol.SessionSummaryPayload, format string) {
 		}
 		fmt.Println(string(out))
 		return
-	}
-	if format != "text" {
-		fatal(fmt.Errorf("未知输出格式 %q（text | json）", format))
 	}
 	printTable(summaries)
 }

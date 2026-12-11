@@ -15,11 +15,11 @@
 不给 `-url` 时 `jiaoag events` 用只读方式打开 `storage.db_path`（`-db` 可覆盖），不需要服务端、不需要令牌：
 
 ```bash
-jiaoag events -s ses_xxx -from 0 --until-now > events.jsonl
+jiaoag events -s ses_8d64 -from 0 --until-now > events.jsonl   # id 可只给前缀
 jiaoag events -db /backup/jiaoag.db -s ses_xxx --until-now -format text
 ```
 
-实时部分用 250ms 轮询 `events` / `audit` 表实现（与跨运行时订阅同一节奏）。库不存在、未初始化或结构版本落后时会直接报错并提示先启动一次 `jiaoag`——只读命令不会替你建库或迁移。只有显式给 `-url` 时才走 WS（见下文）。
+实时部分默认用 250ms 轮询 `events` / `audit` 表实现（`-interval` 可调）（与跨运行时订阅同一节奏）。库不存在、未初始化或结构版本落后时会直接报错并提示先启动一次 `jiaoag`——只读命令不会替你建库或迁移。只有显式给 `-url` 时才走 WS（见下文）。
 
 ```bash
 # 跟最近的会话 tail（Ctrl+C 退出）；默认只看新事件、新审计
@@ -49,7 +49,7 @@ jiaoag events -db /backup/jiaoag.db -s ses_xxx --until-now -format text
 | `-config` | `~/.config/jiaoag/config.yaml` | 用于解析 `server.listen`、`server.token` 与 TLS 开关 |
 | `-url` | 由 `server.listen` 推导 | 覆盖地址；配了证书时推导成 `wss://` |
 | `-token` | 配置里的 `server.token` | 覆盖 token |
-| `-session` | 最近活跃会话 | 会话 id |
+| `-session` | 最近活跃会话 | 会话 id，支持唯一前缀（`ses_8d64`；多条命中会列候选） |
 | `-from` | `-1` | 事件起始 seq；`-1` 只看新事件，`0` 导出全部历史 |
 | `-audit-from` | `-1` | 审计起始 id；同上 |
 | `-format` | `json` | `json`（每行一条）\| `text` |
@@ -58,7 +58,7 @@ jiaoag events -db /backup/jiaoag.db -s ses_xxx --until-now -format text
 | `-output` | stdout | 写入文件；`-follow` 时追加，否则覆盖 |
 | `-action` | 全部 | 审计 action 前缀过滤，可重复（OR） |
 | `-type` | 全部 | 事件类型前缀过滤，可重复（OR） |
-| `-interval` | `1s` | 审计轮询间隔（最小 100ms） |
+| `-interval` | `1s` | 轮询间隔（最小 100ms）：WS 下只管审计；直连下事件与审计共用，不显式给时用 250ms 保持实时 |
 | `-insecure` | `false` | 跳过 TLS 证书校验（仅自签证书） |
 
 ### 常驻采集（`--follow`）

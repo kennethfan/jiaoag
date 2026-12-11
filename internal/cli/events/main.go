@@ -41,7 +41,7 @@ func Main() {
 		auditFrom = flag.Int64("audit-from", -1, "审计起始 id；-1 表示只看新审计，0 表示导出全部历史")
 		format    = flag.String("format", "json", "输出格式：json（每行一条）| text")
 		untilNow  = flag.Bool("until-now", false, "导出到启动时刻为止后退出（适合定时导出）")
-		interval  = flag.Duration("interval", time.Second, "审计轮询间隔")
+		interval  = flag.Duration("interval", time.Second, "轮询间隔：WS 下用于审计，直连下事件与审计共用")
 		insecure  = flag.Bool("insecure", false, "跳过 TLS 证书校验（仅用于自签证书）")
 		noSpawn   = flag.Bool("no-spawn", false, "连不上时不自动拉起本地服务端")
 		serverBin = flag.String("server-bin", "", "拉起服务端用的可执行文件（默认就是自己）")
@@ -52,7 +52,7 @@ func Main() {
 	var actions, types listFlag
 	flag.Var(&actions, "action", "只导出 action 以该前缀开头的审计（可重复，如 -action exec -action write）")
 	flag.Var(&types, "type", "只导出类型以该前缀开头的事件（可重复，如 -type approval -type tool）")
-	flag.StringVar(&sessionID, "s", "", "会话 id（默认取最近活跃的会话）")
+	flag.StringVar(&sessionID, "s", "", "会话 id，支持唯一前缀（默认取最近活跃的会话）")
 	flag.StringVar(&sessionID, "session", "", "同 -s（保留旧写法）")
 	flag.Usage = func() { helppkg.Write(os.Stdout, eventsHelp(flag.CommandLine)) }
 	flag.Parse()
@@ -63,6 +63,12 @@ func Main() {
 	if *interval < 100*time.Millisecond {
 		*interval = 100 * time.Millisecond
 	}
+	intervalSet := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "interval" {
+			intervalSet = true
+		}
+	})
 	if *follow && *untilNow {
 		fmt.Fprintln(os.Stderr, "jiaoag events: -follow 与 -until-now 互斥（前者一直跟随，后者导到启动时刻就停）")
 		os.Exit(2)
@@ -95,7 +101,7 @@ func Main() {
 		opts := options{
 			sessionID: sessionID,
 			from:      *from, auditFrom: *auditFrom,
-			format: *format, untilNow: *untilNow, interval: *interval,
+			format: *format, untilNow: *untilNow, interval: *interval, intervalSet: intervalSet,
 			follow: *follow, output: *output,
 			actions: []string(actions), types: []string(types),
 		}
@@ -168,11 +174,14 @@ type options struct {
 	format    string
 	untilNow  bool
 	interval  time.Duration
-	insecure  bool
-	follow    bool
-	output    string
-	actions   []string
-	types     []string
+	// intervalSet 区分「默认 1s」与「用户显式给了 -interval」：直连模式下
+	// 默认应当更实时（250ms），显式值优先。
+	intervalSet bool
+	insecure    bool
+	follow      bool
+	output      string
+	actions     []string
+	types       []string
 }
 
 // resume 记录已经导出到哪里。断线重连时从这里续，避免重复行，也让
@@ -361,9 +370,8 @@ func runWS(ctx context.Context, opts options, out *printer, rs *resume) error {
 }
 
 func pickSession(ctx context.Context, conn *websocket.Conn, send func(string, any) error, want string) (string, error) {
-	if want != "" {
-		return want, nil
-	}
+	// 不论有没有给 id 都拉一次列表：给了 -s 时用它补全前缀（列表里显示的
+	// 是短 id），没给时取最近活跃的一条。
 	if err := send(protocol.TypeSessionList, nil); err != nil {
 		return "", err
 	}
@@ -377,6 +385,13 @@ func pickSession(ctx context.Context, conn *websocket.Conn, send func(string, an
 			var p protocol.SessionListResultPayload
 			if err := env.Decode(&p); err != nil {
 				return "", err
+			}
+			if want != "" {
+				ids := make([]string, 0, len(p.Sessions))
+				for _, s := range p.Sessions {
+					ids = append(ids, s.ID)
+				}
+				return resolveSessionPrefix(ids, want)
 			}
 			if len(p.Sessions) == 0 {
 				return "", fmt.Errorf("还没有会话：先用 TUI 建一个，或用 -session 指定")
