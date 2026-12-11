@@ -102,7 +102,7 @@ jiaoag admin token revoke viewer -yes        # 吊销
 
 ```bash
 ./bin/jiaoag serve                            # 默认监听 127.0.0.1:8787；需要自动退出时加 -exit-when-idle=30s
-./bin/jiaoag                                  # [enter] 发送  [esc] 取消运行中任务/退出  [ctrl+q] 队列  [/models] 会话模型  [/model] 单次模型  [/skill] 技能  [/mcp] MCP  [/sessions] 会话  [/new] 新会话  [/rename] 改名  [ctrl+n/p] 切标签  [ctrl+w] 关标签  [/trust] 项目扩展  [!] 本机命令  [ctrl+r] 重连  [ctrl+c]/[/exit] 退出
+./bin/jiaoag                                  # [enter] 发送  [esc] 取消运行中任务/退出  [ctrl+q] 队列  [/models] 会话模型  [/model] 单次模型  [/skill] 技能  [/mcp] MCP  [/sessions] 会话  [/new] 新会话  [/rename] 改名  [ctrl+n/p] 切标签  [ctrl+w] 关标签  [↑↓] 历史  [/trust] 项目扩展  [!] 本机命令  [ctrl+r] 重连  [ctrl+c]/[/exit] 退出
 
 ```
 
@@ -296,6 +296,7 @@ make demo-mcp
 | v2.52 | 鼠标框选复制：按住左键拖动、松开写入系统剪贴板，软折行拼回同一行，平台命令失败时退回 OSC 52（ADR-0054） | ✅ |
 | v2.53 | 通知分级与去重：载荷加 `severity`（审批/失败 critical，完成/取消 info），端点可用 `min_severity` 只看要动手的；同一 `approval_id` 只推一次（修订 ADR-0035） | ✅ |
 | v2.54 | 键盘选择复制：`ctrl+y` 进入，hjkl/方向键移动、`v` 起选、`y` 复制，坐标用内容行号可跨屏（修订 ADR-0054） | ✅ |
+| v2.63 | TUI 输入历史：`↑`/`↓` 翻阅已提交的 prompt 与本机命令，首次翻阅保留草稿；顺带修大写字母被丢弃 | ✅ |
 | v2.55 | Web 端 `/ps`：底部「进程」列全部会话的后台进程，可停止 / 终止孤儿 / 删记录，与 TUI 共用同一套 rpc（修订 ADR-0052） | ✅ |
 | v2.56 | 附加根的项目级扩展：`AGENTS.md` / `.jiaoag/` / `MEMORY.md` 与主根一起发现、一次确认；同名技能与 MCP 由主根胜出，`/mcp` 显示 `project:lib`（ADR-0055） | ✅ |
 | v2.57 | `jiaoag events --follow`：常驻采集写文件、轮转后自动重开、断线按游标重连续传；`-action`/`-type` 前缀过滤（ADR-0056） | ✅ |

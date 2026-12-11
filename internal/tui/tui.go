@@ -14,6 +14,7 @@ import (
 	"os"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
@@ -140,9 +141,11 @@ type Model struct {
 	localLines   int
 	localOmitted int
 
-	dialog   []string
-	stream   string
-	input    string
+	dialog []string
+	stream string
+	input  string
+	// history 是输入行 ↑/↓ 翻阅的本机历史（只在内存里，见 history.go）。
+	history  historyState
 	maxLines int
 
 	// width/height 是当前终端尺寸（WindowSizeMsg 更新）。宽度决定折行，
@@ -703,6 +706,19 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.unseen = 0
 		}
 		return m, nil
+	case "up":
+		// 补全浮层打开时 ↑ 由它吃掉，走不到这里。
+		if text, ok := m.history.prev(m.input); ok {
+			m.input = text
+			m.resetCompletion()
+		}
+		return m, nil
+	case "down":
+		if text, ok := m.history.next(); ok {
+			m.input = text
+			m.resetCompletion()
+		}
+		return m, nil
 	case "?":
 		m.help = true
 		return m, nil
@@ -752,6 +768,7 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		// !命令 在客户端本机执行：不需要会话，服务端没连上也能用。
 		if strings.HasPrefix(text, "!") {
 			m.input = ""
+			m.history.add(text)
 			return m, m.startLocalCommand(text)
 		}
 		// /exit 与 ctrl+c 等价：断线或没会话时也得能走，所以放在会话检查之前。
@@ -773,6 +790,7 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				m.armSkill(name)
 				return m, nil
 			}
+			m.history.add(text)
 			m.forcedSkills = []string{name}
 			payload := m.taskSubmitPayload(rest)
 			m.forcedSkills = nil
@@ -891,6 +909,7 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		// 全量重放会缺用户原话，而实时提交又会打两遍。
 		payload := m.taskSubmitPayload(text)
 		m.input = ""
+		m.history.add(text)
 		m.forcedSkills = nil
 		m.forcedModel = ""
 		return m, sendCmd(m.conn, protocol.TypeTaskSubmit, payload)
@@ -900,17 +919,40 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.input = m.input[:len(m.input)-size]
 		}
 		m.resetCompletion()
+		m.history.reset()
 		return m, nil
 	case "space":
 		m.input += " "
 		m.resetCompletion()
+		m.history.reset()
 		return m, nil
 	}
-	if utf8.RuneCountInString(key) == 1 {
-		m.input += key
+	if r, ok := printableRune(msg); ok {
+		m.input += string(r)
 		m.resetCompletion()
+		m.history.reset()
 	}
 	return m, nil
+}
+
+// printableRune 取这次按键应当插入的字符。
+//
+// 不能直接用 Keystroke()：终端把大写字母报成「shift + a」，
+// Keystroke() 返回 "shift+A"（不止一个字符），而按 rune 计数是否等于 1
+// 判断的写法会把所有大写字母都丢掉。
+func printableRune(msg tea.KeyPressMsg) (rune, bool) {
+	if msg.Mod.Contains(tea.ModCtrl) || msg.Mod.Contains(tea.ModAlt) ||
+		msg.Mod.Contains(tea.ModSuper) || msg.Mod.Contains(tea.ModHyper) ||
+		msg.Mod.Contains(tea.ModMeta) {
+		return 0, false
+	}
+	if rs := []rune(msg.Text); len(rs) == 1 && unicode.IsPrint(rs[0]) {
+		return rs[0], true
+	}
+	if msg.Code >= 0x20 && msg.Code != 0x7f && unicode.IsPrint(msg.Code) {
+		return msg.Code, true
+	}
+	return 0, false
 }
 
 func (m *Model) handleEnvelope(env protocol.Envelope) tea.Cmd {
@@ -1961,7 +2003,7 @@ func (m *Model) hintParts(width int) []string {
 	default:
 		parts = []string{k("enter", "发送"), k("esc", "取消"), k("?", "键位"), k("ctrl+q", "队列")}
 		if width >= 110 {
-			parts = append(parts, k("ctrl+y", "选择复制"))
+			parts = append(parts, k("ctrl+y", "选择复制"), k("↑↓", "历史"))
 		}
 		if width >= 90 {
 			parts = append(parts, k("/models", "会话模型"), k("/model", "单次模型"), k("/skill", "技能"))
@@ -2015,6 +2057,7 @@ func (m *Model) renderHelpPanel() string {
 func (m *Model) helpRows() [][2]string {
 	return [][2]string{
 		{"enter", "提交任务 / 确认面板动作"},
+		{"↑ / ↓", "翻阅本机输入历史（第一次翻时保留当前草稿）"},
 		{"esc", "取消运行中的任务 / 关闭面板 / 退出"},
 		{"?", "打开或关闭这个面板"},
 		{"ctrl+q", "队列面板"},
