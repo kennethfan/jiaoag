@@ -84,3 +84,31 @@ func readFile(t *testing.T, path string) string {
 	}
 	return string(b)
 }
+
+func TestMobileHandlerServesApprovalPage(t *testing.T) {
+	h := MobileHandler()
+	cases := []struct {
+		path string
+		ct   string
+		body string
+	}{
+		{"/m/a/v1.abc.def", "text/html", `id="allow"`},
+		{"/m/", "text/html", "/m.js"},
+		{"/m.css", "text/css", "--accent"},
+		{"/m.js", "javascript", "approval.resolve"},
+	}
+	for _, c := range cases {
+		req := httptest.NewRequest(http.MethodGet, c.path, nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: 状态码 %d", c.path, rec.Code)
+		}
+		if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, c.ct) {
+			t.Fatalf("%s: Content-Type %q 不含 %q", c.path, ct, c.ct)
+		}
+		if !strings.Contains(rec.Body.String(), c.body) {
+			t.Fatalf("%s: 正文不含 %q", c.path, c.body)
+		}
+	}
+}

@@ -61,3 +61,37 @@ func Handler() http.Handler {
 		files.ServeHTTP(w, r)
 	})
 }
+
+// mobileFiles 是手机审批页需要的静态资源。
+var mobileFiles = map[string]bool{
+	"/m.css": true,
+	"/m.js":  true,
+}
+
+// MobileHandler 托管手机审批页。
+//
+// 页面本身不含数据：/m/a/<票据> 与 /m 都先返回同一份 m.html，由 m.js 从
+// location 里取票据、再轮询 /m/a/<票据>/state 拿内容。这样做的好处是
+// 「打开链接」本身不做任何裁决（IM 的链接预览抓取不会误批），也不需要
+// 服务端为每条审批渲染模板。
+//
+// 未知路径统一返回 m.html：手机上的链接可能被 IM 客户端改写尾斜杠或加
+// 追踪参数，多返回一份同样的页面比 404 好。但静态资源仍按白名单。
+func MobileHandler() http.Handler {
+	files := http.FileServerFS(Assets())
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache")
+		if mobileFiles[r.URL.Path] {
+			files.ServeHTTP(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		// m.html 是固定小文件，直接读出来写，避免 FileServer 的路径重定向。
+		body, err := fs.ReadFile(Assets(), "m.html")
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write(body)
+	})
+}

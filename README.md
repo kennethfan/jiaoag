@@ -8,7 +8,7 @@
 - 实施计划：`docs/plans/v1.md`
 - 真实 provider 端到端验收：`docs/real-provider-e2e.md`
 
-能力和运维各有一份专题文档：`docs/tui.md`（界面与键位）、`docs/tls.md`、`docs/tokens.md`、`docs/observability.md`、`docs/sandbox.md`、`docs/mcp.md`、`docs/plugins.md`、`docs/skills.md`、`docs/project-extensions.md`、`docs/multi-root.md`、`docs/context-compaction.md`、`docs/memory.md`、`docs/restart-resume.md`、`docs/notifications.md`、`docs/policy-feed.md`、`docs/local-shell.md`、`docs/sessions.md`、`docs/web.md`、`docs/write-approval.md`、`docs/commands.md`（命令白名单与后台任务）、`docs/config.md`（配置查看与修改）、`docs/retention.md`（数据保留与清理）、`docs/session-prompt.md`（会话级附加提示）。分层、契约、多运行时与扩展点的完整说明见 `docs/design/architecture-v3.md`。还剩哪些工作、哪些明确不做，见 `docs/roadmap.md`。
+能力和运维各有一份专题文档：`docs/tui.md`（界面与键位）、`docs/tls.md`、`docs/tokens.md`、`docs/observability.md`、`docs/sandbox.md`、`docs/mcp.md`、`docs/plugins.md`、`docs/skills.md`、`docs/project-extensions.md`、`docs/multi-root.md`、`docs/context-compaction.md`、`docs/memory.md`、`docs/restart-resume.md`、`docs/notifications.md`、`docs/policy-feed.md`、`docs/local-shell.md`、`docs/sessions.md`、`docs/web.md`、`docs/write-approval.md`、`docs/commands.md`（命令白名单与后台任务）、`docs/config.md`（配置查看与修改）、`docs/retention.md`（数据保留与清理）、`docs/session-prompt.md`（会话级附加提示）、`docs/mobile-approval.md`（手机审批链接）。分层、契约、多运行时与扩展点的完整说明见 `docs/design/architecture-v3.md`。还剩哪些工作、哪些明确不做，见 `docs/roadmap.md`。
 
 ## 构建
 
@@ -297,6 +297,7 @@ make demo-mcp
 | v2.53 | 通知分级与去重：载荷加 `severity`（审批/失败 critical，完成/取消 info），端点可用 `min_severity` 只看要动手的；同一 `approval_id` 只推一次（修订 ADR-0035） | ✅ |
 | v2.54 | 键盘选择复制：`ctrl+y` 进入，hjkl/方向键移动、`v` 起选、`y` 复制，坐标用内容行号可跨屏（修订 ADR-0054） | ✅ |
 | v2.64 | 会话级附加提示：`/prompt` 与 `jiaoag sessions prompt` 给单个会话常驻一段系统提示，粘性生效、随任务冻结进 hash（ADR-0062） | ✅ |
+| v2.65 | 移动端审批：一次性票据 + `/m/a/<票据>` 手机页，webhook 带 `approval_url`，只能批这一次（ADR-0063） | ✅ |
 | v2.63 | TUI 输入历史：`↑`/`↓` 翻阅已提交的 prompt 与本机命令，首次翻阅保留草稿；顺带修大写字母被丢弃 | ✅ |
 | v2.55 | Web 端 `/ps`：底部「进程」列全部会话的后台进程，可停止 / 终止孤儿 / 删记录，与 TUI 共用同一套 rpc（修订 ADR-0052） | ✅ |
 | v2.56 | 附加根的项目级扩展：`AGENTS.md` / `.jiaoag/` / `MEMORY.md` 与主根一起发现、一次确认；同名技能与 MCP 由主根胜出，`/mcp` 显示 `project:lib`（ADR-0055） | ✅ |

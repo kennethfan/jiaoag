@@ -12,6 +12,9 @@ import (
 // 全部业务语义在 internal/rpc，TUI 的进程内模式直接调同一组方法。
 
 func (c *clientConn) principal() rpc.Principal {
+	if c.approvalOnly != "" {
+		return rpc.TicketPrincipal(c.approvalOnly, c.ticketSession)
+	}
 	return rpc.Principal{TokenName: c.tokenName, ReadOnly: c.readOnly}
 }
 

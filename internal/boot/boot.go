@@ -8,10 +8,13 @@ package boot
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -29,6 +32,7 @@ import (
 	"github.com/kennethfan/jiaoag/internal/rpc"
 	serverpkg "github.com/kennethfan/jiaoag/internal/server"
 	"github.com/kennethfan/jiaoag/internal/store"
+	ticketpkg "github.com/kennethfan/jiaoag/internal/ticket"
 	"github.com/kennethfan/jiaoag/internal/tools"
 	"github.com/kennethfan/jiaoag/internal/version"
 	"github.com/kennethfan/jiaoag/internal/workspace"
@@ -52,6 +56,9 @@ type Stack struct {
 	Core    *rpc.Core
 	Streams *rpc.Streams
 	Procs   *execpkg.ProcTable
+	// ApprovalSecret 是审批票据的 HMAC 密钥：配置优先，否则是数据目录里
+	// 自动生成并复用的 approval.secret（多运行时共用一份）。
+	ApprovalSecret []byte
 
 	db        *store.Store
 	runtimeID string
@@ -185,6 +192,29 @@ func Open(ctx context.Context, opts Options) (*Stack, error) {
 		Version: version.Version,
 	})
 	stack.notify = notifypkg.New(notifyHooks(cfg, log), log)
+
+	secret, err := approvalSecret(cfg)
+	if err != nil {
+		return fail(err)
+	}
+	stack.ApprovalSecret = secret
+	// 只有配了 public_url 才生成手机链接：没有对外地址时拼出来的链接只会误导。
+	if stack.notify != nil && cfg.Server.PublicURL != "" && len(secret) > 0 {
+		base := strings.TrimRight(cfg.Server.PublicURL, "/")
+		ttl := cfg.Server.ApprovalTicketTTLDuration()
+		stack.notify.SetLinkBuilder(func(approvalID, sessionID string) string {
+			raw, err := ticketpkg.Issue(secret, ticketpkg.Ticket{
+				ApprovalID: approvalID,
+				SessionID:  sessionID,
+				Expires:    time.Now().Add(ttl),
+			})
+			if err != nil {
+				log.Warn("生成审批链接失败", "approval", approvalID, "err", err)
+				return ""
+			}
+			return base + "/m/a/" + raw
+		})
+	}
 
 	// 后台命令表按单会话上限 4 条（超出由工具层报错，不排队）。
 	// 接上共享存储：别的运行时能看到这些进程，并只能投递停止意图。
@@ -613,4 +643,42 @@ func seedServerTokens(ctx context.Context, db *store.Store, cfg *config.Config, 
 	}
 	log.Info("已把配置里的访问令牌导入数据库（之后以库为准）", "count", len(names), "names", strings.Join(names, ","))
 	return nil
+}
+
+// approvalSecret 返回审批票据的 HMAC 密钥。
+//
+// 优先级：配置里的 server.approval_secret → 数据目录里已有的 approval.secret
+// → 新生成一份（0600）写到数据目录。放在数据目录而不是配置里，是为了让
+// 同一份数据上的多个运行时自然共用同一把密钥（票据不入库，验签靠它）。
+func approvalSecret(cfg *config.Config) ([]byte, error) {
+	if cfg.Server.ApprovalSecret != "" {
+		value, err := cfg.Server.ApprovalSecret.Resolve()
+		if err != nil {
+			return nil, fmt.Errorf("解析 server.approval_secret 失败: %w", err)
+		}
+		value = strings.TrimSpace(value)
+		if value == "" {
+			return nil, errors.New("server.approval_secret 解析后为空")
+		}
+		return []byte(value), nil
+	}
+
+	path := filepath.Join(filepath.Dir(cfg.Storage.DBPath), "approval.secret")
+	if data, err := os.ReadFile(path); err == nil {
+		if value := strings.TrimSpace(string(data)); value != "" {
+			return []byte(value), nil
+		}
+	} else if !os.IsNotExist(err) {
+		return nil, fmt.Errorf("读取 %s 失败: %w", path, err)
+	}
+
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return nil, fmt.Errorf("生成审批密钥失败: %w", err)
+	}
+	value := base64.RawURLEncoding.EncodeToString(buf)
+	if err := os.WriteFile(path, []byte(value+"\n"), 0o600); err != nil {
+		return nil, fmt.Errorf("写入 %s 失败: %w", path, err)
+	}
+	return []byte(value), nil
 }

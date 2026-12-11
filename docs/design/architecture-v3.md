@@ -239,6 +239,7 @@ workspace:memory    MEMORY.md（主根 ≤8 KB；挂附加根时最多 16 KB，�
 |---|---|
 | 传输 | 默认只监听回环；`tls_cert`/`tls_key` 同时配置才启用 wss；反代同样支持 |
 | 观测接口 | `/healthz` 匿名只回 ok；`/api/info`、`/metrics` 需令牌，指标不含内容型数据 |
+| 移动端审批 | 通知里的链接带一次性票据（HMAC、默认 30m、只覆盖一条审批、只能 `allow_once`/`deny`）；票据在 WS 上是受限身份，只许 `approval.resolve`（ADR-0063） |
 | 访问令牌 | 库里的 sha256 为唯一真相（配置只在库空时播种）；每令牌 `server.token_rate_limit` 次/分钟；轮换/吊销靠版本号轮询，≤2s 生效 |
 | 认证 | 命名令牌 `server.tokens[]`，可标 `read_only`；SIGHUP 热重载；只读令牌在契约层被拦写 |
 | 文件 | 路径越界防护；`.git` 拒写；写入走 diff + CAS；敏感路径（`.env*`、密钥、`AGENTS.md`、`Makefile` 等）始终审批 |
@@ -250,6 +251,7 @@ workspace:memory    MEMORY.md（主根 ≤8 KB；挂附加根时最多 16 KB，�
 
 ## 11. 可观测与运维
 
+- 手机审批：`/m/a/<票据>` 是静态页 + 轮询 `/m/a/<票据>/state`，打开链接不裁决；票据只允许 `client.hello`/`ping`/`approval.resolve`，`approval_id` 与会话必须匹配（ADR-0063）。
 - `jiaoag events`：默认用 `mode=ro` 直接读库（`-db` 可换路径，250ms 轮询做实时），`--until-now` 做快照；显式 `-url` 时才走 WS。`--follow` 是常驻采集形态：`-output` 写文件并在轮转后重开，WS 断线按 `seq`/审计 `id` 退避重连续传；`-action`/`-type` 按前缀过滤（ADR-0056）。
 - `GET /metrics`：Prometheus 文本（进程指标 + 库计数），需令牌（只读令牌亦可），每次抓取实时聚合、失败以 `jiaoag_metrics_error` 表达（ADR-0058）。
 - `jiaoag sessions list`：同样直连只读库；`rename`/`rm` 等写操作仍走 WS 或内嵌运行时。

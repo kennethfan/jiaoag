@@ -1025,3 +1025,44 @@ func TestTokenRateLimitDefaultsAndValidation(t *testing.T) {
 		t.Fatalf("负数应报 token_rate_limit 错误，实际 %v", err)
 	}
 }
+
+func TestApprovalLinkSettings(t *testing.T) {
+	cfg := withProvider(validConfig())
+	cfg.Server.PublicURL = "https://jiaog.example.com/"
+	cfg.Server.ApprovalTicketTTL = "45m"
+	cfg.Server.ApprovalSecret = "plain-secret"
+	if err := cfg.ValidateServer(); err != nil {
+		t.Fatalf("合法配置被拒: %v", err)
+	}
+	if cfg.Server.PublicURL != "https://jiaog.example.com" {
+		t.Errorf("尾部斜杠应被去掉，得到 %q", cfg.Server.PublicURL)
+	}
+	if got := cfg.Server.ApprovalTicketTTLDuration(); got != 45*time.Minute {
+		t.Errorf("TTL 期望 45m，得到 %v", got)
+	}
+
+	bad := []struct {
+		name string
+		mut  func(*Config)
+		want string
+	}{
+		{"非 http", func(c *Config) { c.Server.PublicURL = "ftp://x" }, "public_url"},
+		{"没主机", func(c *Config) { c.Server.PublicURL = "https://" }, "public_url"},
+		{"TTL 太短", func(c *Config) { c.Server.ApprovalTicketTTL = "30s" }, "approval_ticket_ttl"},
+		{"TTL 太长", func(c *Config) { c.Server.ApprovalTicketTTL = "48h" }, "approval_ticket_ttl"},
+		{"TTL 非法", func(c *Config) { c.Server.ApprovalTicketTTL = "半小时" }, "approval_ticket_ttl"},
+	}
+	for _, c := range bad {
+		cfg := withProvider(validConfig())
+		c.mut(cfg)
+		err := cfg.ValidateServer()
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: 期望含 %q 的错误，得到 %v", c.name, c.want, err)
+		}
+	}
+
+	cfg = withProvider(validConfig())
+	if got := cfg.Server.ApprovalTicketTTLDuration(); got != 30*time.Minute {
+		t.Errorf("未配置时 TTL 期望 30m，得到 %v", got)
+	}
+}

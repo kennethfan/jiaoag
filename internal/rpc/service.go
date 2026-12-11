@@ -254,6 +254,19 @@ func (c *Core) ApprovalResolve(ctx context.Context, p Principal, in protocol.App
 	default:
 		return badRequest("approval.resolve 的 decision 必须是 allow_once | allow_session | deny")
 	}
+	// 票据是「批这一条」的能力，不是身份：越界与 allow_session 一律拒绝，
+	// 不做静默降级（ADR-0063）。
+	if p.ApprovalOnly != "" {
+		if domain.ApprovalID(in.ApprovalID) != p.ApprovalOnly {
+			return forbidden("审批票据只能裁决它自己那一条审批")
+		}
+		if p.SessionOnly != "" && domain.SessionID(in.SessionID) != p.SessionOnly {
+			return forbidden("审批票据与这个会话不匹配")
+		}
+		if domain.Decision(in.Decision) == domain.DecisionAllowSession {
+			return forbidden("审批票据只能批准这一次；allow_session 请在桌面端操作")
+		}
+	}
 	if err := c.app.ResolveApproval(ctx, domain.SessionID(in.SessionID),
 		domain.ApprovalID(in.ApprovalID), domain.Decision(in.Decision), in.Note, in.Hunks...); err != nil {
 		if errors.Is(err, domain.ErrNotFound) {

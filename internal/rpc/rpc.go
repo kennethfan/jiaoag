@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/kennethfan/jiaoag/internal/domain"
 	"github.com/kennethfan/jiaoag/internal/protocol"
 )
 
@@ -16,6 +17,19 @@ import (
 type Principal struct {
 	TokenName string
 	ReadOnly  bool
+	// ApprovalOnly 非空表示这是「审批票据」身份：只能裁决这一条审批。
+	ApprovalOnly domain.ApprovalID
+	// SessionOnly 与 ApprovalOnly 配套：票据绑定的会话，越界即拒。
+	SessionOnly domain.SessionID
+}
+
+// TicketPrincipal 构造一张票据对应的受限身份。
+func TicketPrincipal(approvalID, sessionID string) Principal {
+	return Principal{
+		TokenName:    "ticket:" + approvalID,
+		ApprovalOnly: domain.ApprovalID(approvalID),
+		SessionOnly:  domain.SessionID(sessionID),
+	}
 }
 
 // Owner 是进程内调用的身份：TUI 拥有运行时，权限等同于宿主本身。

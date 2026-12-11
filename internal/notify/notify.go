@@ -135,6 +135,9 @@ type Payload struct {
 	Status     string `json:"status,omitempty"`
 	Tool       string `json:"tool,omitempty"`
 	ApprovalID string `json:"approval_id,omitempty"`
+	// ApprovalURL 是手机上可以直接打开的审批链接（只在配了 server.public_url
+	// 时才有）。链接本身携带一条票据，等价于「能批这一条」的能力。
+	ApprovalURL string `json:"approval_url,omitempty"`
 	// Prompt 是任务提示词的前 maxPromptRunes 个字，用来在手机上认出任务。
 	Prompt string `json:"prompt_excerpt,omitempty"`
 }
@@ -158,6 +161,9 @@ type Dispatcher struct {
 	prompts map[string]string
 	seen    map[string]time.Time
 	closed  bool
+	// link 把 (approvalID, sessionID) 变成手机可打开的绝对链接；未配置时
+	// 为 nil，通知里就不带 approval_url。
+	link func(approvalID, sessionID string) string
 }
 
 // New 构造分发器。hooks 为空时返回 nil，调用方按 nil 安全处理。
@@ -179,6 +185,28 @@ func New(hooks []Hook, log *slog.Logger) *Dispatcher {
 	d.wg.Add(1)
 	go d.loop()
 	return d
+}
+
+// SetLinkBuilder 配置移动端审批链接的生成器。nil 表示不生成链接（未配
+// server.public_url 的部署）。只应在启动装配阶段调用。
+func (d *Dispatcher) SetLinkBuilder(fn func(approvalID, sessionID string) string) {
+	if d == nil {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.link = fn
+}
+
+// linkFor 在持锁后调用，避免和 SetLinkBuilder 竞争。
+func (d *Dispatcher) linkFor(approvalID, sessionID string) string {
+	d.mu.Lock()
+	fn := d.link
+	d.mu.Unlock()
+	if fn == nil {
+		return ""
+	}
+	return fn(approvalID, sessionID)
 }
 
 // Observe 观察一条已落库的领域事件。实现上永不阻塞：满了就丢。
@@ -206,16 +234,17 @@ func (d *Dispatcher) Observe(ev domain.Event) {
 			return
 		}
 		d.enqueue(Payload{
-			Event:      string(ev.Type),
-			Kind:       KindApproval,
-			Severity:   SeverityOf(KindApproval),
-			DedupeKey:  key,
-			At:         ev.At.UnixMilli(),
-			SessionID:  string(ev.SessionID),
-			TaskID:     string(ev.TaskID),
-			ApprovalID: string(p.ApprovalID),
-			Tool:       approvalTool(p),
-			Prompt:     d.promptFor(string(ev.TaskID)),
+			Event:       string(ev.Type),
+			Kind:        KindApproval,
+			Severity:    SeverityOf(KindApproval),
+			DedupeKey:   key,
+			At:          ev.At.UnixMilli(),
+			SessionID:   string(ev.SessionID),
+			TaskID:      string(ev.TaskID),
+			ApprovalID:  string(p.ApprovalID),
+			Tool:        approvalTool(p),
+			Prompt:      d.promptFor(string(ev.TaskID)),
+			ApprovalURL: d.linkFor(string(p.ApprovalID), string(ev.SessionID)),
 		})
 	case domain.EventTaskStatus:
 		var p domain.TaskStatusPayload

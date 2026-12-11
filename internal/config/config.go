@@ -237,6 +237,14 @@ type Server struct {
 	// TokenRateLimit 是单个令牌的请求速率上限（次/分钟），覆盖 WS 消息与
 	// 需要令牌的 HTTP 抓取。nil 用 DefaultTokenRateLimit，显式 0 表示不限。
 	TokenRateLimit *int `yaml:"token_rate_limit"`
+	// PublicURL 是外部可访问的基地址（如 https://jiaog.example.com），用于把
+	// 审批票据拼成手机上能打开的绝对链接。不配则 webhook 不带 approval_url。
+	PublicURL string `yaml:"public_url"`
+	// ApprovalSecret 是审批票据的 HMAC 密钥。未配置时自动生成到数据目录，
+	// 多运行时共用一个数据目录即共用同一份（ADR-0063）。
+	ApprovalSecret Secret `yaml:"approval_secret"`
+	// ApprovalTicketTTL 是审批票据的有效期，空表示默认 30m。
+	ApprovalTicketTTL string `yaml:"approval_ticket_ttl"`
 }
 
 // DefaultTokenRateLimit 是单令牌每分钟允许的请求数。
@@ -290,6 +298,50 @@ func (s Server) ClientToken() (Secret, error) {
 
 // TLSEnabled 报告是否配置了证书对。
 func (s Server) TLSEnabled() bool { return s.TLSCert != "" && s.TLSKey != "" }
+
+// validateApprovalLinks 校验移动端审批的部署参数：链接基地址必须是 http(s)
+// 且不带尾部斜杠（拼接时统一补 /m/a/…），票据有效期限制在 1 分钟到 24 小时。
+func (c *Config) validateApprovalLinks() error {
+	if raw := strings.TrimSpace(c.Server.PublicURL); raw != "" {
+		u, err := url.Parse(raw)
+		if err != nil {
+			return fmt.Errorf("server.public_url 不是合法地址: %w", err)
+		}
+		if u.Scheme != "http" && u.Scheme != "https" {
+			return fmt.Errorf("server.public_url 只支持 http/https，当前为 %q", u.Scheme)
+		}
+		if u.Host == "" {
+			return fmt.Errorf("server.public_url 缺少主机名: %q", raw)
+		}
+		u.Path = strings.TrimRight(u.Path, "/")
+		c.Server.PublicURL = strings.TrimRight(u.String(), "/")
+	}
+	if raw := strings.TrimSpace(c.Server.ApprovalTicketTTL); raw != "" {
+		ttl, err := time.ParseDuration(raw)
+		if err != nil {
+			return fmt.Errorf("server.approval_ticket_ttl 不是合法时长（如 30m）: %w", err)
+		}
+		if ttl < time.Minute || ttl > 24*time.Hour {
+			return fmt.Errorf("server.approval_ticket_ttl 必须在 1m 到 24h 之间，当前为 %q", raw)
+		}
+	}
+	if c.Server.ApprovalSecret != "" {
+		if _, err := c.Server.ApprovalSecret.Resolve(); err != nil {
+			return fmt.Errorf("server.approval_secret: %w（支持明文 / $ENV_NAME / file:/path）", err)
+		}
+	}
+	return nil
+}
+
+// ApprovalTicketTTLDuration 返回票据有效期，未配置时用 30 分钟。
+func (s Server) ApprovalTicketTTLDuration() time.Duration {
+	if raw := strings.TrimSpace(s.ApprovalTicketTTL); raw != "" {
+		if ttl, err := time.ParseDuration(raw); err == nil && ttl > 0 {
+			return ttl
+		}
+	}
+	return 30 * time.Minute
+}
 
 // validateTLS 校验证书对：两个都配或都不配，且能真正加载。
 //
@@ -1033,6 +1085,9 @@ func (c *Config) validateCommon() error {
 		return errors.New("server.listen 不能为空")
 	}
 	if err := c.validateTLS(); err != nil {
+		return err
+	}
+	if err := c.validateApprovalLinks(); err != nil {
 		return err
 	}
 	if c.Server.TokenRateLimit != nil && *c.Server.TokenRateLimit < 0 {

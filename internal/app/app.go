@@ -603,6 +603,11 @@ func (a *App) LastSeq(ctx context.Context, sessionID domain.SessionID) (domain.S
 	return a.store.LastSeq(ctx, sessionID)
 }
 
+// GetApproval 读取一条审批（手机审批页用来显示裁决状态）。
+func (a *App) GetApproval(ctx context.Context, id domain.ApprovalID) (domain.Approval, error) {
+	return a.store.GetApproval(ctx, id)
+}
+
 // PendingApprovalPayloads 返回增量订阅时无法靠回放补齐的待审批载荷。
 func (a *App) PendingApprovalPayloads(ctx context.Context, sessionID domain.SessionID) ([]json.RawMessage, error) {
 	return a.store.PendingApprovalPayloads(ctx, sessionID)

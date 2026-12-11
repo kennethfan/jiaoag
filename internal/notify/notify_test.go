@@ -284,3 +284,47 @@ func TestDuplicateApprovalNotifiesOnce(t *testing.T) {
 		t.Fatalf("同一条审批去重、不同审批照推，应 2 条，实际 %d", got)
 	}
 }
+
+func TestApprovalURLCarriesLinkBuilderResult(t *testing.T) {
+	rec := &recorder{}
+	srv := httptest.NewServer(rec.handler(http.StatusOK))
+	defer srv.Close()
+
+	d := notify.New([]notify.Hook{{Name: "ops", URL: srv.URL, Timeout: 2 * time.Second}}, quietLogger())
+	d.SetLinkBuilder(func(approvalID, sessionID string) string {
+		return "https://jiaog.example.com/m/a/" + approvalID + "?s=" + sessionID
+	})
+	d.Observe(mustEvent(t, domain.EventApprovalRequested, "ses_1", "tsk_1",
+		domain.ApprovalRequestedPayload{ApprovalID: "apr_link", Kind: domain.ApprovalDiff}))
+	d.Close()
+
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	if len(rec.payloads) != 1 {
+		t.Fatalf("期望 1 条通知，得到 %d", len(rec.payloads))
+	}
+	want := "https://jiaog.example.com/m/a/apr_link?s=ses_1"
+	if rec.payloads[0].ApprovalURL != want {
+		t.Fatalf("approval_url 期望 %q，得到 %q", want, rec.payloads[0].ApprovalURL)
+	}
+}
+
+func TestApprovalURLMissingWithoutLinkBuilder(t *testing.T) {
+	rec := &recorder{}
+	srv := httptest.NewServer(rec.handler(http.StatusOK))
+	defer srv.Close()
+
+	d := notify.New([]notify.Hook{{Name: "ops", URL: srv.URL, Timeout: 2 * time.Second}}, quietLogger())
+	d.Observe(mustEvent(t, domain.EventApprovalRequested, "ses_1", "tsk_1",
+		domain.ApprovalRequestedPayload{ApprovalID: "apr_nolink", Kind: domain.ApprovalDiff}))
+	d.Close()
+
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	if len(rec.payloads) != 1 {
+		t.Fatalf("期望 1 条通知，得到 %d", len(rec.payloads))
+	}
+	if rec.payloads[0].ApprovalURL != "" {
+		t.Fatalf("没配链接生成器时不该有 approval_url，得到 %q", rec.payloads[0].ApprovalURL)
+	}
+}

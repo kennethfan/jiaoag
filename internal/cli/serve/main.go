@@ -72,7 +72,7 @@ func run(cfgPath, listen string, idleExit time.Duration) error {
 	if err != nil {
 		return err
 	}
-	srv.WithApp(stack.App).SetIdleExit(idleExit)
+	srv.WithApp(stack.App).SetIdleExit(idleExit).SetApprovalSecret(stack.ApprovalSecret)
 	if cfg.Server.TLSEnabled() {
 		srv.SetTLS(cfg.Server.TLSCert, cfg.Server.TLSKey)
 	}

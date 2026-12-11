@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>jiaoag 审批</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/m.css">
+</head>
+<body>
+<header>
+  <div class="brand">jiaoag</div>
+  <div id="state" class="chip">加载中…</div>
+</header>
+
+<main>
+  <section id="card" hidden>
+    <div class="row">
+      <span class="label">工具</span>
+      <span id="tool" class="value"></span>
+    </div>
+    <div class="row">
+      <span class="label">任务</span>
+      <span id="prompt" class="value muted"></span>
+    </div>
+    <pre id="body" class="body"></pre>
+    <div id="note" class="note" hidden></div>
+  </section>
+
+  <section id="done" hidden>
+    <p id="doneText"></p>
+  </section>
+
+  <section id="error" hidden>
+    <p id="errorText"></p>
+  </section>
+
+  <div id="actions" class="actions" hidden>
+    <button id="deny" class="danger">拒绝</button>
+    <button id="allow" class="primary">批准这一次</button>
+  </div>
+
+  <p class="hint">票据只能批准这一次，不同意为「本会话内都批准」。链接过期后请回到桌面端处理。</p>
+</main>
+
+<script type="module" src="/m.js"></script>
+</body>
+</html>

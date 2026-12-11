@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -26,6 +27,7 @@ import (
 	"github.com/kennethfan/jiaoag/internal/config"
 	"github.com/kennethfan/jiaoag/internal/protocol"
 	"github.com/kennethfan/jiaoag/internal/rpc"
+	ticketpkg "github.com/kennethfan/jiaoag/internal/ticket"
 	"github.com/kennethfan/jiaoag/internal/webui"
 )
 
@@ -63,6 +65,9 @@ type Server struct {
 
 	// limiter 按令牌名限速（ADR-0060）：一个泄漏的令牌不该能把 CPU 打满。
 	limiter *tokenLimiter
+
+	// ticketSecret 是审批票据的 HMAC 密钥（ADR-0063）。为空表示不接受票据。
+	ticketSecret []byte
 }
 
 // clientConn 包一层写锁：websocket 的连接允许并发读，但写必须串行。
@@ -75,6 +80,11 @@ type clientConn struct {
 	// tokenName / readOnly 来自握手时的令牌，决定这条连接能发哪些命令。
 	tokenName string
 	readOnly  bool
+
+	// approvalOnly / ticketSession 来自审批票据：非空表示这条连接只能
+	// 裁决这一个 approval，且必须属于这个会话（ADR-0063）。
+	approvalOnly  string
+	ticketSession string
 
 	// subs 记录本连接上每个会话当前有效的推送协程。同一会话重复订阅时必须
 	// 先取消旧的，否则两条协程会各自回放并实时推送，客户端收到重复的 seq。
@@ -200,6 +210,8 @@ func New(cfg *config.Config, log *slog.Logger, version string) (*Server, error) 
 	// 浏览器端界面：静态资源公开（没有秘密），所有数据都要令牌。
 	mux.HandleFunc("GET /api/info", s.handleWebInfo)
 	mux.HandleFunc("GET /metrics", s.handleMetrics)
+	mux.HandleFunc("GET /m/a/{ticket}/state", s.handleApprovalState)
+	mux.Handle("GET /m/", webui.MobileHandler())
 	mux.Handle("GET /", webui.Handler())
 	s.httpSrv = &http.Server{
 		Addr:              cfg.Server.Listen,
@@ -320,6 +332,16 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	tok, ok := s.authorized(r)
+	var ticketID, ticketSession string
+	if !ok {
+		// 手机点开审批链接时带的是 ?ticket=…：它是一张「只能批这一条」的
+		// 受限身份，不是令牌（ADR-0063）。
+		if t, err := s.ticketFromRequest(r); err == nil {
+			tok = Token{Name: "ticket"}
+			ticketID, ticketSession = t.ApprovalID, t.SessionID
+			ok = true
+		}
+	}
 	if !ok {
 		w.Header().Set("WWW-Authenticate", "Bearer")
 		writeJSON(w, http.StatusUnauthorized, map[string]string{
@@ -330,7 +352,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	}
 
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
-		OriginPatterns: []string{"localhost", "127.0.0.1"},
+		OriginPatterns: s.originPatterns(),
 	})
 	if err != nil {
 		s.log.Warn("WS 握手失败", "remote", r.RemoteAddr, "err", err)
@@ -338,7 +360,11 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	}
 	conn.SetReadLimit(1 << 20)
 
-	c := &clientConn{conn: conn, remote: r.RemoteAddr, tokenName: tok.Name, readOnly: tok.ReadOnly}
+	c := &clientConn{
+		conn: conn, remote: r.RemoteAddr,
+		tokenName: tok.Name, readOnly: tok.ReadOnly,
+		approvalOnly: ticketID, ticketSession: ticketSession,
+	}
 	s.addConn(c)
 	defer func() {
 		s.removeConn(c)
@@ -372,6 +398,10 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		if !s.limiter.allow(c.tokenName) {
 			c.sendError(ctx, protocol.CodeRateLimited, fmt.Sprintf(
 				"令牌 %s 超出请求速率上限（%d 次/分钟），稍后再试", c.tokenName, s.limiter.limit))
+			continue
+		}
+		if c.approvalOnly != "" && !ticketAllows(env.Type) {
+			c.sendError(ctx, protocol.CodeForbidden, "审批票据只能裁决审批，不能执行 "+env.Type)
 			continue
 		}
 		if c.readOnly && isWriteCommand(env.Type) {
@@ -530,6 +560,50 @@ func (s *Server) authorized(r *http.Request) (Token, bool) {
 		return Token{}, false
 	}
 	return hit, true
+}
+
+// originPatterns 是允许的 WS Origin：本机调试 + 配置里的对外地址。
+//
+// 手机从 https://jiaog.example.com/m/a/… 打开时 Origin 是那个域名，不加进
+// 来握手会被拒（浏览器一定会带 Origin，和 TUI 那种非浏览器客户端不同）。
+func (s *Server) originPatterns() []string {
+	patterns := []string{"localhost", "127.0.0.1"}
+	if s.cfg != nil {
+		if u, err := url.Parse(strings.TrimSpace(s.cfg.Server.PublicURL)); err == nil && u.Hostname() != "" {
+			patterns = append(patterns, u.Hostname())
+		}
+	}
+	return patterns
+}
+
+// SetApprovalSecret 设置审批票据的 HMAC 密钥。空值表示不接受票据，
+// 调用方（boot）在拿到或生成密钥后调用一次。
+func (s *Server) SetApprovalSecret(secret []byte) *Server {
+	s.ticketSecret = append([]byte(nil), secret...)
+	return s
+}
+
+// ticketFromRequest 从 ?ticket= 解析并验签一张审批票据。
+//
+// 返回值刻意不区分「没带」「签名错」「过期」：对外都是同一个 401/404，
+// 避免把「这张票据曾经存在过」当成信息泄露。
+func (s *Server) ticketFromRequest(r *http.Request) (ticketpkg.Ticket, error) {
+	raw := strings.TrimSpace(r.URL.Query().Get("ticket"))
+	if raw == "" || len(s.ticketSecret) == 0 {
+		return ticketpkg.Ticket{}, ticketpkg.ErrInvalid
+	}
+	return ticketpkg.Parse(s.ticketSecret, raw, time.Now())
+}
+
+// ticketAllows 是票据身份能发的全部命令：握手、探活、裁决审批。
+// 刻意不含 event.subscribe——手机页面用轮询，不需要长连接推送。
+func ticketAllows(typ string) bool {
+	switch typ {
+	case protocol.TypeClientHello, protocol.TypePing, protocol.TypeApprovalResolve:
+		return true
+	default:
+		return false
+	}
 }
 
 // SetTokens 原子替换令牌集合。重载调用它；空集合会被拒绝，
