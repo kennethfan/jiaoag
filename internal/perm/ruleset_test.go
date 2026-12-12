@@ -368,3 +368,37 @@ func TestLoaderRejectsBrokenRuleFile(t *testing.T) {
 		t.Fatal("缺少 programs 的规则应让启动失败")
 	}
 }
+
+// grep/rg 是只读检索，与 ls/cat/head 同一档：它们最常用，每次审批等于把
+// 日常读代码变成点按钮。会执行命令或替换内容的 flag 仍然拦。
+func TestGrepAndRgAreReadOnlyWhitelisted(t *testing.T) {
+	rs := perm.DefaultRuleset()
+	allowed := [][]string{
+		{"grep", "-rn", "TemporaryRedirect", "."},
+		{"grep", "-i", "pattern", "a.txt"},
+		{"rg", "-n", "pattern", "."},
+		{"rg", "--hidden", "-t", "go", "pattern", "."},
+	}
+	for _, argv := range allowed {
+		d := rs.Evaluate(context.Background(), commandPrepared(argv...))
+		if d.Verdict != perm.Allow {
+			t.Fatalf("%v 应自动放行，实际 %q（%s）", argv, d.Verdict, d.Reason)
+		}
+	}
+
+	// 注：pattern 里含 `|` 之类的 shell 元字符仍会被通用 metachar 检查拦下，
+	// 那种写法请用内置 grep 工具（它不经 shell）。
+	denied := [][]string{
+		{"grep", "-f", "patterns.txt"},        // 从文件读 pattern
+		{"grep", "-rn", "x", "/etc"},          // 越出工作区
+		{"rg", "--pre", "sh -c id", "x"},      // 执行任意命令
+		{"rg", "-z", "x"},                     // 调外部解压程序
+		{"rg", "-r", "replacement", "x", "."}, // 替换内容
+	}
+	for _, argv := range denied {
+		d := rs.Evaluate(context.Background(), commandPrepared(argv...))
+		if d.Verdict == perm.Allow {
+			t.Fatalf("%v 不该自动放行", argv)
+		}
+	}
+}

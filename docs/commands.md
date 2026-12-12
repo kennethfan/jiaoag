@@ -24,7 +24,7 @@
 | `mvn` / `mvnw` | 任意 goal | `deploy`、`release` 仍审批 |
 | `gradle` / `gradlew` | 任意 task | `publish`、`uploadArchives` 仍审批 |
 | `make` | 任意目标 | `install`、`uninstall` 仍审批 |
-| `ls`、`cat`、`head`、`wc` | — | flag 与路径都在约束内 |
+| `ls`、`cat`、`head`、`wc`、`grep`、`rg` | — | 只读；flag 与路径都在约束内（`grep -f`、`rg --pre/-z/-r` 仍拒） |
 
 三条硬约束始终生效（在 default.yaml 里也照样拦）：
 

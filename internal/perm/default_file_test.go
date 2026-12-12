@@ -34,7 +34,7 @@ func TestLoaderGeneratesDefaultRulesOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("默认规则应被生成: %v", err)
 	}
-	if !strings.Contains(string(body), "version: builtin-4") {
+	if !strings.Contains(string(body), "version: builtin-5") {
 		t.Fatalf("生成的默认规则应带模板版本，实际前 80 字节: %.80s", body)
 	}
 	if len(rs.Warnings) == 0 || !strings.Contains(strings.Join(rs.Warnings, "\n"), "已生成默认规则") {
@@ -46,7 +46,7 @@ func TestLoaderGeneratesDefaultRulesOnce(t *testing.T) {
 	}
 
 	// 第二次加载：不覆盖、不重复提示。
-	custom := "version: builtin-4\nrules: []\n"
+	custom := "version: builtin-5\nrules: []\n"
 	if err := os.WriteFile(path, []byte(custom), 0o644); err != nil {
 		t.Fatalf("改写默认规则: %v", err)
 	}

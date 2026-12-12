@@ -17,7 +17,7 @@
 # 执行通道。只读 git 走 internal/tools 的三个专用工具，它们固定注入了
 # `-c core.fsmonitor=false` 与 `--no-ext-diff --no-textconv`；run_command 里的
 # git 一律需要审批。
-version: builtin-4
+version: builtin-5
 rules:
   - id: exec.go
     programs: [go]
@@ -88,4 +88,26 @@ rules:
   - id: exec.wc
     programs: [wc]
     allow_flags: [-l, -w, -c, -m, -L]
+    path_args: true
+
+  # 只读文本检索：与 ls/cat/head 同一档（都只是读）。不加这两条时模型每跑
+  # 一次 shell grep 都要审批，而它偏偏最常用。
+  # 选 -f/--file 被拒：从任意文件读 pattern 没必要，也少一条读取路径。
+  - id: exec.grep
+    programs: [grep]
+    allow_flags:
+      [-n, -i, -r, -R, -l, -L, -c, -w, -v, -E, -F, -G, -o, -q, -s,
+       -H, -h, -a, -I, -A, -B, -C, -m, -e, -P,
+       --include, --exclude, --color]
+    deny_flags: [-f, --file]
+    path_args: true
+
+  # rg 的 --pre/--pre-glob 会执行任意命令、-z 会调用解压程序，必须拒。
+  - id: exec.rg
+    programs: [rg]
+    allow_flags:
+      [-n, -i, -l, -c, -w, -v, -E, -F, -o, -q, -s, -H, -h, -A, -B, -C,
+       -e, -g, -t, -T, -u, -L, -m, --hidden, --no-ignore, --glob,
+       --type, --type-not]
+    deny_flags: [-r, --replace, -z, --search-zip, --pre, --pre-glob]
     path_args: true
