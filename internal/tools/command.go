@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -16,8 +17,8 @@ import (
 )
 
 const (
-	runCommandVersion   = "1"
-	checkCommandVersion = "1"
+	runCommandVersion   = "2"
+	checkCommandVersion = "2"
 
 	defaultCommandTimeout = 120 * time.Second
 	minCommandTimeout     = time.Second
@@ -115,6 +116,10 @@ type commandArgs struct {
 	Background bool `json:"background,omitempty"`
 	// Root 指定在哪个附加根下执行；省略即主根。
 	Root string `json:"root,omitempty"`
+	// Cwd 在根内指定工作目录：相对路径按选中的根解析，也接受绝对路径。
+	// 它存在的理由是「在别的目录里跑一条能拆成 argv 的命令」——不给它，
+	// 模型只能用 shell 写 `cd X && go run .`，而 shell 只能精确放行。
+	Cwd string `json:"cwd,omitempty"`
 }
 
 func (t *commandTool) name() string {
@@ -131,7 +136,9 @@ func (t *commandTool) Spec() Spec {
 		"能在 argv 里逐 token 表达时用 argv（不经 shell，可能被命令白名单自动放行）。" +
 		"需要管道、重定向、通配符或多条命令时用 shell 字段写整条命令，由系统 shell 解释，" +
 		"这条一定需要用户批准；不要把整条命令塞进 argv（例如 [\"sh\",\"-c\",\"…\"]），" +
-		"那样会被当成普通程序调用，审批时也看不出你的意图。"
+		"那样会被当成普通程序调用，审批时也看不出你的意图。" +
+		"需要换个目录执行（例如先 cd 再 go run）时用 cwd 参数，不要用 shell 里的 cd ——" +
+		"argv + cwd 能被识别成「同类命令」，用户批过一次后就不必反复确认。"
 	schema := `{
   "type": "object",
   "properties": {
@@ -139,7 +146,8 @@ func (t *commandTool) Spec() Spec {
     "shell":     {"type": "string", "description": "需要管道、重定向、通配符或多条命令时写整条命令，例如 \"go test ./... 2>&1 | tail -20\"；与 argv 二选一，且一定要用户批准"},
     "timeout_s": {"type": "integer", "description": "超时秒数，默认 120，范围 1-600；与 background 互斥"},
     "background": {"type": "boolean", "description": "放到后台跑（dev server、监听进程）：立即返回 id，输出写日志，用 read_output 查看、stop_command 停止"},
-    "root":      {"type": "string", "description": "在哪个附加根下执行（别名）；省略表示主根"}
+    "root":      {"type": "string", "description": "在哪个附加根下执行（别名）；省略表示主根"},
+    "cwd":       {"type": "string", "description": "工作目录：相对路径按选中的根解析，也接受绝对路径，必须已存在。需要换目录跑时用它，不要用 shell 里的 cd"}
   },
   "anyOf": [{"required": ["argv"]}, {"required": ["shell"]}]
 }`
@@ -147,7 +155,8 @@ func (t *commandTool) Spec() Spec {
 		version = checkCommandVersion
 		desc = "执行一条命令，只带回退出码；失败时额外带回尾部诊断（最多 2 KB）。" +
 			"适合 go build / go vet / git status 这类只关心成败的命令。" +
-			"需要管道或多条命令时用 shell 字段写整条，不要塞进 argv（那就成了 sh -c 的普通程序调用）。"
+			"需要管道或多条命令时用 shell 字段写整条，不要塞进 argv（那就成了 sh -c 的普通程序调用）。" +
+			"需要换目录时用 cwd 参数，而不是 shell 里的 cd。"
 	}
 	return Spec{
 		Name:        name,
@@ -248,10 +257,15 @@ func (t *commandTool) Prepare(ctx context.Context, call Call) (Prepared, error) 
 		rootAlias = alias
 	}
 
+	cwd, err := resolveCwd(call.Name, target, args.Cwd)
+	if err != nil {
+		return Prepared{}, err
+	}
+
 	cmd := &Command{
 		Argv:       argv,
 		Shell:      shell,
-		Cwd:        target.Root(),
+		Cwd:        cwd,
 		Timeout:    timeout,
 		Env:        commandEnv(os.Environ()),
 		Backend:    backend,
@@ -266,6 +280,39 @@ func (t *commandTool) Prepare(ctx context.Context, call Call) (Prepared, error) 
 		Paths:   []string{cmd.Cwd},
 		Command: cmd,
 	}, nil
+}
+
+// resolveCwd 把 cwd 参数解析成一个已存在的目录。
+//
+// 相对路径按选中的根解析（与 argv 里的路径参数保持同一基准），绝对路径直接用。
+// 不存在的目录直接拒绝：让命令在「目录不存在」上失败，比在审批面板里显示一个
+// 看不出问题、执行时才报错要好。
+func resolveCwd(tool string, ws *workspace.Workspace, raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ws.Root(), nil
+	}
+	if strings.ContainsRune(raw, 0) {
+		return "", invalidArgs(tool, "cwd 含 NUL 字节")
+	}
+	path := raw
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(ws.Root(), path)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", invalidArgs(tool, "cwd 不存在：%s", path)
+	}
+	if !info.IsDir() {
+		return "", invalidArgs(tool, "cwd 不是目录：%s", path)
+	}
+	clean := filepath.Clean(path)
+	// 解析符号链接：macOS 上 /var 与 /private/var 是同一目录但字符串不同，
+	// cwd 不一致会让「同一条命令」看起来像换了目录（审计、审批面板都会显示）。
+	if real, err := filepath.EvalSymlinks(clean); err == nil {
+		return real, nil
+	}
+	return clean, nil
 }
 
 func (t *commandTool) Execute(ctx context.Context, p Prepared) (Result, error) {

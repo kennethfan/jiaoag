@@ -2506,6 +2506,12 @@ func (m *Model) handleApprovalKey(key string) (tea.Model, tea.Cmd) {
 	case "y":
 		return m.resolveApproval(domain.DecisionAllowOnce)
 	case "a":
+		// 没有同类范围时「本会话内都批准」其实只覆盖这一条：shell 命令、
+		// 敏感路径、发布类子命令都是这样。说清楚，并给出能真正省事的写法。
+		if v.scope == "" {
+			m.appendLine("⋯ 这条没有「同类」范围，只放行这一次；shell 命令每次都需确认。" +
+				"需要反复执行请让模型用 argv + cwd，而不是 shell 里的 cd")
+		}
 		return m.resolveApproval(domain.DecisionAllowSession)
 	case "n":
 		return m.resolveApproval(domain.DecisionDeny)

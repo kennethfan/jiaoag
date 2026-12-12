@@ -9,6 +9,7 @@
 | 写入 `write_file` / `edit_file` | **同一个目录**下的改动 | 批准 `notes/a.md` 后，`notes/b.md` 不再问；`src/c.md` 仍然问 |
 | 构建类命令 | **程序 + 子命令** | 批准 `go build ./...` 后，`go build ./cmd/x` 不再问；`go test` 仍然问 |
 | 其它命令（含 `shell`、解释器） | 只覆盖**那一条** | `sh -c "…"`、`python3 -c "…"` 每次都问 |
+| 需要换目录的命令 | 用 `cwd` 而不是 shell 里的 `cd` | `{"argv":["go","run","."],"cwd":"/tmp/x"}` → 范围键 `go run` |
 | 发布/部署/安装类子命令 | 只覆盖**那一条** | `npm publish`、`mvn deploy`、`make install` 每次都问 |
 | 外部工具（MCP / 插件）、其余内置工具 | 按**整个工具**或精确 | 同一个 `mcp__fs__read` 不再问 |
 
@@ -50,6 +51,8 @@ ORDER BY expires_at;
 ## 边界
 
 - 放宽是**会话级**的：换一个会话要重新批准。
+- `shell` 形态（`sh -c "cd X && …"`）永远只精确；想反复执行同一类命令，用
+  `argv` + `cwd` 表达。
 - 放宽只影响「要不要问」，不影响审批本身的记录：被放行的调用照样产生
   `approval.requested` / `approval.resolved`（`source=policy`）与审计。
 - 已经执行的动作不会因为撤销而回滚。
