@@ -86,6 +86,8 @@ type WeComIM struct {
 	Secret       Secret   `yaml:"secret"`
 	ChatID       string   `yaml:"chat_id"`
 	AllowedUsers []string `yaml:"allowed_users"`
+	// UseCard 为 false 时只发 markdown（回复 1/2），不发按钮卡片。
+	UseCard *bool `yaml:"use_card"`
 }
 
 // Configured 报告是否填了企业微信必需的字段。

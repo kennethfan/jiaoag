@@ -53,3 +53,17 @@ ADR-0064 用飞书长连接做出了「聊天里点按钮就批准」。剩下�
 - **钉钉互动卡片**：体验最好，但要求用户先在卡片平台建模板，且无法离线验证。
 - **只做飞书**：成本最低，但用钉钉/企微的人仍然只能去开浏览器。
 - **钉钉/企微只推送、不带裁决**：等于把 webhook 换个壳，不解决「人在外面没法批」。
+
+## 修订（v2.73）：钉钉与企微也支持按钮
+
+原决策 2 写的是「钉钉卡片必须建模板，所以只做文本」。这个理由只对了一半：模板确实
+要建，但建一次就够，换来的是「在聊天里直接点」而不是「记着回 1 或 2」。
+
+- **钉钉**：配 `im.dingtalk.card_template_id` 后走 `card/instances/createAndDeliver`
+  投递互动卡片，卡片回调走 Stream（`RegisterCardCallbackRouter`）。识别动作只依赖
+  模板里两个按钮的 actionId `approve` / `deny`；审批 id 用 `outTrackId` 携带，不要求
+  模板绑定任何参数。没配模板仍然退回 markdown，行为与之前完全一致。
+- **企业微信**：发 `template_card`（`button_interaction`，按钮 key 同样 `approve` /
+  `deny`，`task_id` 带审批 id），并保留文本兜底。aibot 的按钮点击回调没有公开文档，
+  实现按「平铺 / 嵌套 event 两种形状」都解析，属于 best-effort；回不来就还是回复 1/2。
+- 裁决语义不变：仍然只 `allow_once` / `deny`，仍然走 `app.ResolveApproval`。

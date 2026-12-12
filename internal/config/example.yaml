@@ -256,6 +256,9 @@ im:
     conversation_id: cidxxxxxxxxxxxx
     # 可选：允许裁决的 staffId 列表；留空表示该群里谁回复都行。
     allowed_staff_ids: []
+    # 可选：互动卡片模板 id（钉钉卡片平台建的「互动卡片」）。配了就用按钮，
+    # 模板里两个按钮的 actionId 必须叫 approve / deny；留空退回 markdown + 回复 1/2。
+    # card_template_id: 3a1b2c3d-…
 
   # 企业微信「智能机器人」：aibot 长连接，不需要公网。
   wecom:
@@ -264,4 +267,7 @@ im:
     secret: file:~/.config/jiaoag/wecom.secret
     # 推消息的群 chatid；只接受这个群里的回复。
     chat_id: wrxxxxxxxxxxxx
+    # 可选：允许裁决的 userid 列表；留空表示该群里谁点都行。
     allowed_users: []
+    # 可选：发按钮卡片（默认开）。点击事件若回不来，回复 1/2 仍然有效。
+    # use_card: true

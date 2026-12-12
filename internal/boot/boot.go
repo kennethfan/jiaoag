@@ -315,6 +315,7 @@ func Open(ctx context.Context, opts Options) (*Stack, error) {
 			BotID:        cfg.IM.WeCom.BotID,
 			Secret:       secret,
 			ChatID:       cfg.IM.WeCom.ChatID,
+			UseCard:      cfg.IM.WeCom.UseCard,
 			AllowedUsers: cfg.IM.WeCom.AllowedUsers,
 			Logger:       log,
 		})

@@ -186,7 +186,8 @@ func TestWeComSubscribesSendsAndResolvesText(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	bot, err := NewWeCom(WeComOptions{BotID: "bot_1", Secret: "s3cr3t", ChatID: "chat_1"})
+	markdownOnly := false
+	bot, err := NewWeCom(WeComOptions{BotID: "bot_1", Secret: "s3cr3t", ChatID: "chat_1", UseCard: &markdownOnly})
 	if err != nil {
 		t.Fatalf("构造: %v", err)
 	}

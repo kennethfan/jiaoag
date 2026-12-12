@@ -8,7 +8,7 @@
 - 实施计划：`docs/plans/v1.md`
 - 真实 provider 端到端验收：`docs/real-provider-e2e.md`
 
-能力和运维各有一份专题文档：`docs/tui.md`（界面与键位）、`docs/tls.md`、`docs/tokens.md`、`docs/observability.md`、`docs/sandbox.md`、`docs/mcp.md`、`docs/plugins.md`、`docs/skills.md`、`docs/project-extensions.md`、`docs/multi-root.md`、`docs/context-compaction.md`、`docs/memory.md`、`docs/restart-resume.md`、`docs/notifications.md`、`docs/policy-feed.md`、`docs/local-shell.md`、`docs/sessions.md`、`docs/web.md`、`docs/write-approval.md`、`docs/allowances.md`（本会话放行的范围与撤销）、`docs/commands.md`（命令白名单与后台任务）、`docs/config.md`（配置查看与修改）、`docs/retention.md`（数据保留与清理）、`docs/session-prompt.md`（会话级附加提示）、`docs/mobile-approval.md`（手机审批链接）、`docs/im-approval.md`（飞书/钉钉/企业微信里审批）。分层、契约、多运行时与扩展点的完整说明见 `docs/design/architecture-v3.md`。还剩哪些工作、哪些明确不做，见 `docs/roadmap.md`。
+能力和运维各有一份专题文档：`docs/tui.md`（界面与键位）、`docs/tls.md`、`docs/tokens.md`、`docs/observability.md`、`docs/sandbox.md`、`docs/mcp.md`、`docs/plugins.md`、`docs/skills.md`、`docs/project-extensions.md`、`docs/multi-root.md`、`docs/context-compaction.md`、`docs/memory.md`、`docs/restart-resume.md`、`docs/notifications.md`、`docs/policy-feed.md`、`docs/local-shell.md`、`docs/sessions.md`、`docs/web.md`、`docs/write-approval.md`、`docs/allowances.md`（本会话放行的范围与撤销）、`docs/commands.md`（命令白名单与后台任务）、`docs/config.md`（配置查看与修改）、`docs/retention.md`（数据保留与清理）、`docs/session-prompt.md`（会话级附加提示）、`docs/mobile-approval.md`（手机审批链接）、`docs/im-approval.md`（飞书/钉钉/企业微信里点按钮审批）。分层、契约、多运行时与扩展点的完整说明见 `docs/design/architecture-v3.md`。还剩哪些工作、哪些明确不做，见 `docs/roadmap.md`。
 
 ## 构建
 
@@ -314,6 +314,7 @@ make demo-mcp
 | v2.70 | 展示模型思考：流式显示、正文开始时折叠（`ctrl+t` 展开），落 `assistant.thinking` 事件可回放（ADR-0066） | ✅ |
 | v2.71 | 任务过程展示：工具调用与结果合并成一行、第二轮机画轮次分隔、状态栏显示当前动作与已耗时 | ✅ |
 | v2.72 | 放宽「本会话内都批准」：写入按目录、构建命令按程序+子命令，敏感路径与 shell 仍只精确；新增 /allow 查看与撤销（ADR-0067） | ✅ |
+| v2.73 | 钉钉与企微也支持审批按钮：钉钉互动卡片模板（actionId approve/deny）+ 企微模板卡片，未配置或回调不通时仍可回复 1/2 | ✅ |
 
 ## 安全边界
 

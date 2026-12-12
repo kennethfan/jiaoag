@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/open-dingtalk/dingtalk-stream-sdk-go/card"
 	"github.com/open-dingtalk/dingtalk-stream-sdk-go/chatbot"
 	"github.com/open-dingtalk/dingtalk-stream-sdk-go/client"
 
@@ -34,6 +35,9 @@ type DingTalkOptions struct {
 	RobotCode string
 	// ConversationID 是推消息的群 openConversationId（不是 chatId）。
 	ConversationID string
+	// CardTemplateID 是互动卡片模板 id：配了就用卡片按钮，留空退回 markdown
+	// + 回复 1/2。模板里的两个按钮 actionId 必须是 approve / deny（见文档）。
+	CardTemplateID string
 	// AllowedStaffIDs 是允许裁决的 staffId 列表；空表示该群里谁回复都行。
 	AllowedStaffIDs []string
 	Logger          *slog.Logger
@@ -112,6 +116,8 @@ func (d *DingTalk) Start(ctx context.Context, handler Handler) {
 			client.WithAutoReconnect(true),
 		)
 		d.stream.RegisterChatBotCallbackRouter(d.onChatbotMessage)
+		// 卡片回调与文本回调可以同时注册：没配模板时前者永远收不到消息。
+		d.stream.RegisterCardCallbackRouter(d.onCardCallback)
 	}
 	stream := d.stream
 	d.mu.Unlock()
@@ -150,6 +156,14 @@ func (d *DingTalk) SendApproval(ctx context.Context, c Card) error {
 	if err != nil {
 		return err
 	}
+	if d.opts.CardTemplateID != "" {
+		if err := d.deliverCard(ctx, token, c); err != nil {
+			return err
+		}
+		d.rememberSent(c.ApprovalID)
+		d.log.Info("已推送钉钉审批卡片", "approval", c.ApprovalID, "kind", string(c.Kind))
+		return nil
+	}
 	body, err := dingtalkBody(d.opts, c)
 	if err != nil {
 		return err
@@ -174,6 +188,89 @@ func (d *DingTalk) SendApproval(ctx context.Context, c Card) error {
 	d.pending.Set(d.opts.ConversationID, Item{ApprovalID: c.ApprovalID, SessionID: c.SessionID})
 	d.log.Info("已推送钉钉审批消息", "approval", c.ApprovalID, "kind", string(c.Kind))
 	return nil
+}
+
+// deliverCard 用互动卡片投递一条审批。
+//
+// outTrackId 用审批 id：卡片回调只带 outTrackId，靠它反查「批的是哪一条」，
+// 这样模板本身不需要绑定任何审批字段——模板里只要有 approve / deny 两个按钮。
+func (d *DingTalk) deliverCard(ctx context.Context, token string, c Card) error {
+	body, err := json.Marshal(map[string]any{
+		"cardTemplateId": d.opts.CardTemplateID,
+		"outTrackId":     c.ApprovalID,
+		"callbackType":   "STREAM",
+		"openSpaceId":    "dtv1.card//IM_GROUP." + d.opts.ConversationID,
+		"userIdType":     1,
+		"cardData": map[string]any{
+			"cardParamMap": map[string]string{
+				"title":      "待审批 · " + KindTitle(c.Kind),
+				"summary":    c.Summary,
+				"session_id": c.SessionID,
+				"task_id":    c.TaskID,
+				"reason":     c.Reason,
+			},
+		},
+	})
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		d.api+"/v1.0/card/instances/createAndDeliver", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("x-acs-dingtalk-access-token", token)
+	resp, err := d.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("发送钉钉审批卡片失败: %w", err)
+	}
+	defer resp.Body.Close()
+	payload, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<10))
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("发送钉钉审批卡片失败: HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(payload)))
+	}
+	// 卡片回调按 outTrackId 反查，与文本兜底按会话记录互不干扰。
+	d.pending.Set(c.ApprovalID, Item{ApprovalID: c.ApprovalID, SessionID: c.SessionID})
+	return nil
+}
+
+// onCardCallback 处理互动卡片的按钮点击。
+//
+// 决策来自 actionId：模板里两个按钮必须分别叫 approve / deny。用动作名而不是
+// 下标，是因为下标取决于模板里按钮的顺序，换模板就会错位。
+func (d *DingTalk) onCardCallback(ctx context.Context, req *card.CardRequest) (*card.CardResponse, error) {
+	if req == nil {
+		return &card.CardResponse{}, nil
+	}
+	if !d.staffAllowed(req.UserId) {
+		d.log.Warn("钉钉审批卡片：操作者不在允许名单", "staff", req.UserId)
+		return &card.CardResponse{}, nil
+	}
+	item, ok := d.pending.Get(req.OutTrackId)
+	if !ok {
+		d.log.Debug("钉钉卡片回调没有对应的待审批", "out_track_id", req.OutTrackId)
+		return &card.CardResponse{}, nil
+	}
+	var decision domain.Decision
+	for _, action := range req.CardActionData.CardPrivateData.ActionIdList {
+		switch strings.ToLower(strings.TrimSpace(action)) {
+		case "approve":
+			decision = domain.DecisionAllowOnce
+		case "deny":
+			decision = domain.DecisionDeny
+		}
+	}
+	if decision == "" {
+		d.log.Debug("钉钉卡片回调没有可识别的动作", "actions", req.CardActionData.CardPrivateData.ActionIdList)
+		return &card.CardResponse{}, nil
+	}
+	if err := d.handle(ctx, item, decision); err != nil {
+		d.log.Warn("钉钉卡片裁决失败", "approval", item.ApprovalID, "err", err)
+		return &card.CardResponse{}, nil
+	}
+	d.pending.Forget(req.OutTrackId)
+	return &card.CardResponse{}, nil
 }
 
 // onChatbotMessage 处理群里发给机器人的消息，只认 1 / 2。

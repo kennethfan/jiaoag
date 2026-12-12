@@ -38,7 +38,10 @@ type WeComOptions struct {
 	ChatID string
 	// AllowedUsers 是允许裁决的 userid 列表；空表示该群里谁回复都行。
 	AllowedUsers []string
-	Logger       *slog.Logger
+	// UseCard 为 false 时只发 markdown 文本（回复 1/2），不发模板卡片。
+	// nil 视为 true：按钮点不动时文本兜底仍然在。
+	UseCard *bool
+	Logger  *slog.Logger
 }
 
 // WeCom 走智能机器人的 aibot 长连接（wss）。
@@ -129,19 +132,29 @@ func (w *WeCom) SendApproval(ctx context.Context, c Card) error {
 	if w.alreadySent(c.ApprovalID) {
 		return nil
 	}
-	body := map[string]any{
-		"chatid":  w.opts.ChatID,
-		"msgtype": "markdown",
-		"markdown": map[string]string{
-			"content": Message(c),
-		},
-	}
-	if err := w.send(ctx, wecomCmdSend, body); err != nil {
-		return err
+	item := Item{ApprovalID: c.ApprovalID, SessionID: c.SessionID}
+	if w.useCard() {
+		if err := w.send(ctx, wecomCmdSend, wecomCardBody(w.opts.ChatID, c)); err != nil {
+			return err
+		}
+		// task_id 就是审批 id：按钮回调只带它，靠它反查。
+		w.pending.Set(c.ApprovalID, item)
+	} else {
+		body := map[string]any{
+			"chatid":  w.opts.ChatID,
+			"msgtype": "markdown",
+			"markdown": map[string]string{
+				"content": Message(c),
+			},
+		}
+		if err := w.send(ctx, wecomCmdSend, body); err != nil {
+			return err
+		}
 	}
 	w.rememberSent(c.ApprovalID)
-	w.pending.Set(w.opts.ChatID, Item{ApprovalID: c.ApprovalID, SessionID: c.SessionID})
-	w.log.Info("已推送企业微信审批消息", "approval", c.ApprovalID, "kind", string(c.Kind))
+	// 文本兜底永远可用：卡片按钮未验证，回复 1/2 是唯一确定能走通的路。
+	w.pending.Set(w.opts.ChatID, item)
+	w.log.Info("已推送企业微信审批消息", "approval", c.ApprovalID, "card", w.useCard(), "kind", string(c.Kind))
 	return nil
 }
 
@@ -275,6 +288,10 @@ func (w *WeCom) awaitSubscribeAck(ctx context.Context, conn *websocket.Conn) err
 }
 
 func (w *WeCom) handleFrame(ctx context.Context, frame wecomFrame) {
+	if frame.Cmd == wecomCmdEvent {
+		w.handleCardEvent(ctx, frame.Body)
+		return
+	}
 	if frame.Cmd != wecomCmdMsg {
 		return
 	}
@@ -306,6 +323,107 @@ func (w *WeCom) handleFrame(ctx context.Context, frame wecomFrame) {
 		return
 	}
 	w.pending.Forget(chat)
+}
+
+// useCard 报告是否发模板卡片：没显式关掉就发。
+func (w *WeCom) useCard() bool {
+	if w.opts.UseCard == nil {
+		return true
+	}
+	return *w.opts.UseCard
+}
+
+// wecomCardBody 是按钮交互卡片的请求体。
+//
+// 企业微信的模板卡片在 aibot 上能否回传点击事件尚未验证，所以卡片之外仍然
+// 会记文本待办：点不动时回复 1/2 照样能批。
+func wecomCardBody(chatID string, c Card) map[string]any {
+	title := "待审批 · " + KindTitle(c.Kind)
+	sub := strings.TrimSpace(c.Summary)
+	if c.Reason != "" {
+		sub = strings.TrimSpace(sub + "\n" + c.Reason)
+	}
+	card := map[string]any{
+		"card_type":      "button_interaction",
+		"task_id":        c.ApprovalID,
+		"main_title":     map[string]string{"title": title, "desc": sub},
+		"sub_title_text": Message(c),
+		"horizontal_content_list": []map[string]string{
+			{"keyname": "会话", "value": c.SessionID},
+			{"keyname": "任务", "value": c.TaskID},
+		},
+		"button_list": []map[string]any{
+			{"text": "批准一次", "style": 1, "key": "approve"},
+			{"text": "拒绝", "style": 2, "key": "deny"},
+		},
+	}
+	return map[string]any{
+		"chatid":        chatID,
+		"msgtype":       "template_card",
+		"template_card": card,
+	}
+}
+
+// handleCardEvent 处理模板卡片的按钮点击。
+//
+// 事件形状按应用消息那套推的：key 是按钮标识，task_id 是我们发出去的审批 id。
+// 如果 aibot 实际不回这类事件，这段永远不会被触发，文本兜底照旧生效。
+func (w *WeCom) handleCardEvent(ctx context.Context, body json.RawMessage) {
+	var ev struct {
+		MsgType  string `json:"msgtype"`
+		ChatID   string `json:"chatid"`
+		TaskID   string `json:"task_id"`
+		EventKey string `json:"key"`
+		From     struct {
+			UserID string `json:"userid"`
+		} `json:"from"`
+		Event struct {
+			EventType string `json:"eventtype"`
+			TaskID    string `json:"task_id"`
+			Key       string `json:"key"`
+		} `json:"event"`
+	}
+	if err := json.Unmarshal(body, &ev); err != nil {
+		return
+	}
+	taskID := strings.TrimSpace(ev.TaskID)
+	key := strings.TrimSpace(ev.EventKey)
+	if taskID == "" {
+		taskID = strings.TrimSpace(ev.Event.TaskID)
+	}
+	if key == "" {
+		key = strings.TrimSpace(ev.Event.Key)
+	}
+	if taskID == "" || key == "" {
+		return
+	}
+	if chat := strings.TrimSpace(ev.ChatID); chat != "" && chat != w.opts.ChatID {
+		return
+	}
+	if !w.userAllowed(ev.From.UserID) {
+		w.log.Warn("企业微信卡片：操作者不在允许名单", "user", ev.From.UserID)
+		return
+	}
+	item, ok := w.pending.Get(taskID)
+	if !ok {
+		w.log.Debug("企业微信卡片事件没有对应的待审批", "task_id", taskID)
+		return
+	}
+	var decision domain.Decision
+	switch strings.ToLower(key) {
+	case "approve":
+		decision = domain.DecisionAllowOnce
+	case "deny":
+		decision = domain.DecisionDeny
+	}
+	if decision == "" {
+		return
+	}
+	if err := w.handle(ctx, item, decision); err != nil {
+		w.log.Warn("企业微信卡片裁决失败", "approval", item.ApprovalID, "err", err)
+		return
+	}
+	w.pending.Forget(taskID)
 }
 
 func (w *WeCom) send(ctx context.Context, cmd string, body any) error {
