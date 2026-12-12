@@ -37,8 +37,48 @@ type Config struct {
 	Providers []Provider `yaml:"providers"`
 	MCP       MCP        `yaml:"mcp"`
 	Notify    Notify     `yaml:"notify"`
+	IM        IM         `yaml:"im"`
 	Plugins   Plugins    `yaml:"plugins"`
 	Project   Project    `yaml:"project"`
+}
+
+// IM 让审批可以被聊天里的一次点击完成（ADR-0064）。
+//
+// 它是 notify 之外的另一条通道：webhook 给脚本，IM 给人。两条互不影响，
+// 只配其中之一也能用。
+type IM struct {
+	Feishu FeishuIM `yaml:"feishu"`
+}
+
+// FeishuIM 是飞书自建应用机器人的配置。
+//
+// 用长连接接收卡片回调与群消息，因此不需要公网地址、证书或反代。
+type FeishuIM struct {
+	Enabled *bool  `yaml:"enabled"`
+	AppID   string `yaml:"app_id"`
+	// AppSecret 是应用凭证，写法同其他密钥：明文 / $ENV_NAME / file:/path。
+	AppSecret Secret `yaml:"app_secret"`
+	// ChatID 是审批卡片推往的群（oc_ 开头）。只接受这个群里的回复。
+	ChatID string `yaml:"chat_id"`
+	// AllowedUsers 是允许裁决的 open_id 列表；空表示该群里谁点都行。
+	AllowedUsers []string `yaml:"allowed_users"`
+	// Domain 为 Lark 国际版基地址（如 https://open.larksuite.com），留空用飞书。
+	Domain string `yaml:"domain"`
+}
+
+// Configured 报告是否填了飞书必需的字段。
+func (f FeishuIM) Configured() bool {
+	return strings.TrimSpace(f.AppID) != "" || strings.TrimSpace(f.ChatID) != ""
+}
+
+// IsEnabled 报告是否启用：显式 enabled 优先，未设置时「填了 app_id 就算启用」。
+//
+// 默认关闭而不是默认开启：没配机器人却去连飞书，只会在日志里刷一堆失败。
+func (f FeishuIM) IsEnabled() bool {
+	if f.Enabled != nil {
+		return *f.Enabled
+	}
+	return f.Configured()
 }
 
 // Project 控制工作区里的项目级扩展（AGENTS.md、.jiaoag/、.agents/skills）。
@@ -889,6 +929,40 @@ func validMCPName(s string) bool {
 // ValidateServer 校验服务端启动所需的全部字段。
 // validateNotify 校验 webhook 配置。URL 只接受 http/https：其它 scheme 要么
 // 需要额外依赖（如 mailto），要么会让配置看起来生效但其实发不出去。
+// validateIM 校验飞书机器人配置：启用时必须齐全，密钥必须可解析。
+//
+// 只配一半不放过：机器人连不上只会安静地不发消息，配置错误应该在启动时暴露。
+func (c *Config) validateIM() error {
+	f := c.IM.Feishu
+	if !f.IsEnabled() {
+		return nil
+	}
+	if strings.TrimSpace(f.AppID) == "" {
+		return errors.New("im.feishu.app_id 不能为空（已启用飞书审批）")
+	}
+	if strings.TrimSpace(f.ChatID) == "" {
+		return errors.New("im.feishu.chat_id 不能为空（已启用飞书审批）")
+	}
+	if f.AppSecret == "" {
+		return errors.New("im.feishu.app_secret 不能为空（已启用飞书审批）")
+	}
+	if _, err := f.AppSecret.Resolve(); err != nil {
+		return fmt.Errorf("im.feishu.app_secret: %w（支持明文 / $ENV_NAME / file:/path）", err)
+	}
+	for i, id := range f.AllowedUsers {
+		if strings.TrimSpace(id) == "" {
+			return fmt.Errorf("im.feishu.allowed_users[%d] 不能为空", i)
+		}
+	}
+	if d := strings.TrimSpace(f.Domain); d != "" {
+		u, err := url.Parse(d)
+		if err != nil || u.Scheme == "" || u.Host == "" {
+			return fmt.Errorf("im.feishu.domain 必须是完整地址，例如 https://open.larksuite.com，当前为 %q", d)
+		}
+	}
+	return nil
+}
+
 func (c *Config) validateNotify() error {
 	known := make(map[string]bool, 4)
 	for _, k := range notifypkg.Kinds() {
@@ -939,6 +1013,9 @@ func (c *Config) ValidateServer() error {
 		return err
 	}
 	if err := c.validateNotify(); err != nil {
+		return err
+	}
+	if err := c.validateIM(); err != nil {
 		return err
 	}
 	if len(c.Providers) == 0 {

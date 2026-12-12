@@ -225,3 +225,22 @@ notify:
   #   # 单次投递超时，默认 10，范围 1-60。
   #   timeout_s: 10
   #   enabled: true
+
+# 飞书审批机器人（ADR-0064）：把待审批推成一张卡片，手机上点按钮即可裁决。
+#
+# 用「长连接」接收卡片回调与群消息，所以不需要公网地址、证书或反代；
+# 只需要在飞书开放平台建一个自建应用、开长连接订阅、把机器人拉进一个群。
+im:
+  feishu:
+    # 不写 enabled 时：填了 app_id 就算启用。显式 false 可临时关掉。
+    enabled: false
+    # 应用凭证：开发者后台 → 凭证与基础信息。
+    app_id: cli_xxxxxxxxxxxx
+    # 支持明文 / $ENV_NAME / file:/path。
+    app_secret: file:~/.config/jiaoag/feishu.secret
+    # 审批卡片推往的群（oc_ 开头）。只接受这个群里的回复。
+    chat_id: oc_xxxxxxxxxxxx
+    # 可选：允许裁决的 open_id 列表；留空表示该群里谁点都行。
+    allowed_users: []
+    # 可选：Lark 国际版填 https://open.larksuite.com，留空用飞书。
+    # domain: https://open.larksuite.com

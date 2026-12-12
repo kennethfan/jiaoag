@@ -8,7 +8,7 @@
 - 实施计划：`docs/plans/v1.md`
 - 真实 provider 端到端验收：`docs/real-provider-e2e.md`
 
-能力和运维各有一份专题文档：`docs/tui.md`（界面与键位）、`docs/tls.md`、`docs/tokens.md`、`docs/observability.md`、`docs/sandbox.md`、`docs/mcp.md`、`docs/plugins.md`、`docs/skills.md`、`docs/project-extensions.md`、`docs/multi-root.md`、`docs/context-compaction.md`、`docs/memory.md`、`docs/restart-resume.md`、`docs/notifications.md`、`docs/policy-feed.md`、`docs/local-shell.md`、`docs/sessions.md`、`docs/web.md`、`docs/write-approval.md`、`docs/commands.md`（命令白名单与后台任务）、`docs/config.md`（配置查看与修改）、`docs/retention.md`（数据保留与清理）、`docs/session-prompt.md`（会话级附加提示）、`docs/mobile-approval.md`（手机审批链接）。分层、契约、多运行时与扩展点的完整说明见 `docs/design/architecture-v3.md`。还剩哪些工作、哪些明确不做，见 `docs/roadmap.md`。
+能力和运维各有一份专题文档：`docs/tui.md`（界面与键位）、`docs/tls.md`、`docs/tokens.md`、`docs/observability.md`、`docs/sandbox.md`、`docs/mcp.md`、`docs/plugins.md`、`docs/skills.md`、`docs/project-extensions.md`、`docs/multi-root.md`、`docs/context-compaction.md`、`docs/memory.md`、`docs/restart-resume.md`、`docs/notifications.md`、`docs/policy-feed.md`、`docs/local-shell.md`、`docs/sessions.md`、`docs/web.md`、`docs/write-approval.md`、`docs/commands.md`（命令白名单与后台任务）、`docs/config.md`（配置查看与修改）、`docs/retention.md`（数据保留与清理）、`docs/session-prompt.md`（会话级附加提示）、`docs/mobile-approval.md`（手机审批链接）、`docs/im-approval.md`（飞书里点按钮审批）。分层、契约、多运行时与扩展点的完整说明见 `docs/design/architecture-v3.md`。还剩哪些工作、哪些明确不做，见 `docs/roadmap.md`。
 
 ## 构建
 
@@ -308,6 +308,7 @@ make demo-mcp
 | v2.64 | 会话级附加提示：`/prompt` 与 `jiaoag sessions prompt` 给单个会话常驻一段系统提示，粘性生效、随任务冻结进 hash（ADR-0062） | ✅ |
 | v2.65 | 移动端审批：一次性票据 + `/m/a/<票据>` 手机页，webhook 带 `approval_url`，只能批这一次（ADR-0063） | ✅ |
 | v2.66 | 移动端审批不依赖 `public_url`：始终签发票据，未配时 webhook 给相对路径 `approval_path`，由接收端拼主机名 | ✅ |
+| v2.67 | 飞书审批机器人：长连接收卡片回调，点按钮即裁决；摘要进卡片、正文走网页，回复 1/2 兜底（ADR-0064） | ✅ |
 
 ## 安全边界
 
@@ -315,7 +316,7 @@ make demo-mcp
 
 可选的 `sandbox` 执行后端（`exec.backend: sandbox`）在此之上再加一层进程级隔离：命令只能写工作区、临时目录与工具链缓存，读不到 `~/.ssh` 等密钥目录。它默认关闭，不可用时启动报错而不会静默退回直连；见 [`docs/sandbox.md`](docs/sandbox.md)。
 
-重启行为：排队中的任务默认在服务端重启后自动继续，执行中或等审批的任务不会自动重跑；见 [`docs/restart-resume.md`](docs/restart-resume.md)；人不在电脑前时的审批与终态提醒见 [`docs/notifications.md`](docs/notifications.md)。
+重启行为：排队中的任务默认在服务端重启后自动继续，执行中或等审批的任务不会自动重跑；见 [`docs/restart-resume.md`](docs/restart-resume.md)；人不在电脑前时的审批与终态提醒见 [`docs/notifications.md`](docs/notifications.md)；想让审批直接出现在飞书群里点按钮，见 [`docs/im-approval.md`](docs/im-approval.md)。
 
 技能包默认从 `~/.agents/skills` 读取：系统提示里只放技能名与适用场景，模型需要时用 `skill` 工具取正文，正文不常驻、也不扩大执行权限；见 [`docs/skills.md`](docs/skills.md)。
 

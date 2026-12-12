@@ -1066,3 +1066,103 @@ func TestApprovalLinkSettings(t *testing.T) {
 		t.Errorf("未配置时 TTL 期望 30m，得到 %v", got)
 	}
 }
+
+func TestFeishuIMDefaultsAndValidation(t *testing.T) {
+	// 未配置 = 关闭：没有 app_id 却去连飞书，只会在日志里刷失败。
+	cfg, err := Load(writeTemp(t, minimalYAML))
+	if err != nil {
+		t.Fatalf("加载配置: %v", err)
+	}
+	if cfg.IM.Feishu.IsEnabled() {
+		t.Fatal("默认应关闭飞书审批")
+	}
+	if err := cfg.ValidateServer(); err != nil {
+		t.Fatalf("未配置 IM 不该报错: %v", err)
+	}
+
+	t.Setenv("FEISHU_SECRET", "s3cr3t")
+	ok := `im:
+  feishu:
+    enabled: true
+    app_id: cli_123
+    app_secret: $FEISHU_SECRET
+    chat_id: oc_123
+    allowed_users: [ou_1, ou_2]
+`
+	cfg, err = Load(writeTemp(t, notifyBlock(ok)))
+	if err != nil {
+		t.Fatalf("加载配置: %v", err)
+	}
+	if err := cfg.ValidateServer(); err != nil {
+		t.Fatalf("合法飞书配置不该报错: %v", err)
+	}
+	if !cfg.IM.Feishu.IsEnabled() {
+		t.Fatal("显式 enabled 应生效")
+	}
+	if got := len(cfg.IM.Feishu.AllowedUsers); got != 2 {
+		t.Fatalf("allowed_users 应解析出 2 条，实际 %d", got)
+	}
+
+	// 只配 app_id 不写 enabled：按「填了就算启用」处理，且必须完整。
+	cfg, err = Load(writeTemp(t, notifyBlock("im:\n  feishu:\n    app_id: cli_123\n")))
+	if err != nil {
+		t.Fatalf("加载配置: %v", err)
+	}
+	if !cfg.IM.Feishu.IsEnabled() {
+		t.Fatal("填了 app_id 应视为启用")
+	}
+	err = cfg.ValidateServer()
+	if err == nil || !strings.Contains(err.Error(), "chat_id") {
+		t.Fatalf("缺 chat_id 应报错，实际 %v", err)
+	}
+
+	cases := []struct {
+		name   string
+		body   string
+		expect string
+	}{
+		{
+			name:   "显式关闭时不校验字段",
+			body:   "im:\n  feishu:\n    enabled: false\n    app_id: cli_123\n",
+			expect: "",
+		},
+		{
+			name:   "缺密钥",
+			body:   "im:\n  feishu:\n    enabled: true\n    app_id: cli_1\n    chat_id: oc_1\n",
+			expect: "app_secret",
+		},
+		{
+			name:   "密钥解析失败",
+			body:   "im:\n  feishu:\n    enabled: true\n    app_id: cli_1\n    app_secret: file:/nonexistent/feishu.secret\n    chat_id: oc_1\n",
+			expect: "im.feishu.app_secret",
+		},
+		{
+			name:   "名单里有空项",
+			body:   "im:\n  feishu:\n    enabled: true\n    app_id: cli_1\n    app_secret: s\n    chat_id: oc_1\n    allowed_users: [ou_1, \"\"]\n",
+			expect: "allowed_users[1]",
+		},
+		{
+			name:   "domain 不是完整地址",
+			body:   "im:\n  feishu:\n    enabled: true\n    app_id: cli_1\n    app_secret: s\n    chat_id: oc_1\n    domain: open.larksuite.com\n",
+			expect: "im.feishu.domain",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := Load(writeTemp(t, notifyBlock(tc.body)))
+			if err != nil {
+				t.Fatalf("加载配置: %v", err)
+			}
+			err = cfg.ValidateServer()
+			if tc.expect == "" {
+				if err != nil {
+					t.Fatalf("不该报错: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.expect) {
+				t.Fatalf("错误应含 %q，实际 %v", tc.expect, err)
+			}
+		})
+	}
+}

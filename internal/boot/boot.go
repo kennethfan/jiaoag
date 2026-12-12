@@ -10,6 +10,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -24,6 +25,7 @@ import (
 	"github.com/kennethfan/jiaoag/internal/domain"
 	"github.com/kennethfan/jiaoag/internal/event"
 	execpkg "github.com/kennethfan/jiaoag/internal/exec"
+	impkg "github.com/kennethfan/jiaoag/internal/im"
 	"github.com/kennethfan/jiaoag/internal/llm"
 	mcppkg "github.com/kennethfan/jiaoag/internal/mcp"
 	notifypkg "github.com/kennethfan/jiaoag/internal/notify"
@@ -49,6 +51,13 @@ type Options struct {
 	Kind string
 }
 
+// cardSender 是推送审批卡片的能力（*impkg.Feishu 实现）。抽成接口只为了
+// 测试能替换掉网络：生产路径上它就是飞书机器人。
+type cardSender interface {
+	SendApproval(ctx context.Context, c impkg.Card) error
+	Close()
+}
+
 // Stack 是一次启动的全部资源。Close 幂等，按依赖逆序收尾。
 type Stack struct {
 	Cfg     *config.Config
@@ -67,6 +76,8 @@ type Stack struct {
 	// stopRetention 停止自动清理循环（storage.retention_days > 0 时才启动）。
 	stopRetention chan struct{}
 	notify        *notifypkg.Dispatcher
+	im            cardSender
+	log           *slog.Logger
 	mcp           *mcppkg.Manager
 	plugin        *pluginpkg.Manager
 	closed        bool
@@ -90,6 +101,9 @@ func (s *Stack) Close() {
 	if s.stopRetention != nil {
 		close(s.stopRetention)
 	}
+	if s.im != nil {
+		s.im.Close()
+	}
 	if s.notify != nil {
 		s.notify.Close()
 	}
@@ -112,6 +126,32 @@ func (s *Stack) Close() {
 	}
 }
 
+// observeIM 把审批事件推成一张飞书卡片。
+//
+// 这里是旁路：必须立刻返回。投递失败只记日志——审批本身仍在库里等着，
+// TUI、网页、webhook 都能看到它。
+func (s *Stack) observeIM(ev domain.Event, link func(approvalID, sessionID string) (url, path string)) {
+	if s.im == nil || ev.Type != domain.EventApprovalRequested {
+		return
+	}
+	var p domain.ApprovalRequestedPayload
+	if err := json.Unmarshal(ev.Payload, &p); err != nil {
+		return
+	}
+	detailURL, detailPath := "", ""
+	if link != nil {
+		detailURL, detailPath = link(string(p.ApprovalID), string(ev.SessionID))
+	}
+	card := impkg.CardFor(p, string(ev.SessionID), string(ev.TaskID), detailURL, detailPath)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if err := s.im.SendApproval(ctx, card); err != nil {
+			s.log.Warn("推送飞书审批卡片失败", "approval", card.ApprovalID, "err", err)
+		}
+	}()
+}
+
 // Open 装配运行时。任何一步失败都会把已经拿到的资源收回去。
 func Open(ctx context.Context, opts Options) (*Stack, error) {
 	log := opts.Log
@@ -130,7 +170,7 @@ func Open(ctx context.Context, opts Options) (*Stack, error) {
 		return nil, err
 	}
 
-	stack := &Stack{Cfg: cfg}
+	stack := &Stack{Cfg: cfg, log: log}
 	fail := func(err error) (*Stack, error) {
 		stack.Close()
 		return nil, err
@@ -200,10 +240,12 @@ func Open(ctx context.Context, opts Options) (*Stack, error) {
 	stack.ApprovalSecret = secret
 	// 票据总是生成：没有 public_url 时只给相对路径，让知道主机名的一方
 	// （IM 机器人、脚本）自己拼出完整地址。没有密钥才完全不生成。
-	if stack.notify != nil && len(secret) > 0 {
+	// webhook 与 IM 卡片共用同一个生成器，两条通道给出的是同一张票据。
+	var ticketLink func(approvalID, sessionID string) (url, path string)
+	if len(secret) > 0 {
 		base := strings.TrimRight(cfg.Server.PublicURL, "/")
 		ttl := cfg.Server.ApprovalTicketTTLDuration()
-		stack.notify.SetLinkBuilder(func(approvalID, sessionID string) (string, string) {
+		ticketLink = func(approvalID, sessionID string) (string, string) {
 			raw, err := ticketpkg.Issue(secret, ticketpkg.Ticket{
 				ApprovalID: approvalID,
 				SessionID:  sessionID,
@@ -218,6 +260,35 @@ func Open(ctx context.Context, opts Options) (*Stack, error) {
 				return "", path
 			}
 			return base + path, path
+		}
+	}
+	if stack.notify != nil && ticketLink != nil {
+		stack.notify.SetLinkBuilder(ticketLink)
+	}
+
+	// 飞书审批：长连接，不需要公网地址。连不上只记日志——IM 是旁路能力，
+	// 不该因为它不可用而让服务端起不来（与 webhook 一致）。
+	if cfg.IM.Feishu.IsEnabled() {
+		imSecret, err := cfg.IM.Feishu.AppSecret.Resolve()
+		if err != nil {
+			return fail(fmt.Errorf("im.feishu.app_secret: %w", err))
+		}
+		bot, err := impkg.NewFeishu(impkg.FeishuOptions{
+			AppID:        cfg.IM.Feishu.AppID,
+			AppSecret:    imSecret,
+			ChatID:       cfg.IM.Feishu.ChatID,
+			AllowedUsers: cfg.IM.Feishu.AllowedUsers,
+			Domain:       cfg.IM.Feishu.Domain,
+			Logger:       log,
+		})
+		if err != nil {
+			return fail(err)
+		}
+		stack.im = bot
+		bot.Start(ctx, func(ctx context.Context, item impkg.Item, decision domain.Decision) error {
+			return application.ResolveApproval(ctx,
+				domain.SessionID(item.SessionID), domain.ApprovalID(item.ApprovalID),
+				decision, "通过飞书审批")
 		})
 	}
 
@@ -241,8 +312,11 @@ func Open(ctx context.Context, opts Options) (*Stack, error) {
 	}
 	deps := runtimeDeps(cfg, log, backend, ruleset, stack.mcp, stack.plugin, stack.Procs)
 	deps.RuntimeID = stack.runtimeID
-	if stack.notify != nil {
-		deps.Notify = stack.notify.Observe
+	deps.Notify = func(ev domain.Event) {
+		if stack.notify != nil {
+			stack.notify.Observe(ev)
+		}
+		stack.observeIM(ev, ticketLink)
 	}
 	if err := application.ConfigureRuntime(deps); err != nil {
 		return fail(err)
