@@ -93,6 +93,9 @@ func NewFeishu(opts FeishuOptions) (*Feishu, error) {
 	}, nil
 }
 
+// Name 实现 Channel。
+func (f *Feishu) Name() string { return "feishu" }
+
 // Start 建立长连接并开始接收按钮点击与群消息。
 //
 // 长连接由 SDK 自动重连；这里只在协程里跑 Start，把它返回的错误记进日志——

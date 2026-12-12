@@ -1166,3 +1166,84 @@ func TestFeishuIMDefaultsAndValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestDingTalkAndWeComIMValidation(t *testing.T) {
+	// 未配置 = 关闭。
+	cfg, err := Load(writeTemp(t, minimalYAML))
+	if err != nil {
+		t.Fatalf("加载配置: %v", err)
+	}
+	if cfg.IM.DingTalk.IsEnabled() || cfg.IM.WeCom.IsEnabled() {
+		t.Fatal("默认应关闭钉钉与企业微信")
+	}
+
+	ok := `im:
+  dingtalk:
+    client_id: ding_1
+    client_secret: $DING_SECRET
+    robot_code: robot_1
+    conversation_id: cid_1
+    allowed_staff_ids: [staff_1]
+  wecom:
+    bot_id: bot_1
+    secret: $WECOM_SECRET
+    chat_id: chat_1
+    allowed_users: [u_1]
+`
+	t.Setenv("DING_SECRET", "s1")
+	t.Setenv("WECOM_SECRET", "s2")
+	cfg, err = Load(writeTemp(t, notifyBlock(ok)))
+	if err != nil {
+		t.Fatalf("加载配置: %v", err)
+	}
+	if err := cfg.ValidateServer(); err != nil {
+		t.Fatalf("合法配置不该报错: %v", err)
+	}
+	if !cfg.IM.DingTalk.IsEnabled() || !cfg.IM.WeCom.IsEnabled() {
+		t.Fatal("填了 client_id / bot_id 应视为启用")
+	}
+
+	cases := []struct {
+		name   string
+		body   string
+		expect string
+	}{
+		{
+			name:   "钉钉缺 robot_code",
+			body:   "im:\n  dingtalk:\n    client_id: d\n    client_secret: s\n    conversation_id: c\n",
+			expect: "im.dingtalk.robot_code",
+		},
+		{
+			name:   "钉钉缺密钥",
+			body:   "im:\n  dingtalk:\n    client_id: d\n    robot_code: r\n    conversation_id: c\n",
+			expect: "im.dingtalk.client_secret",
+		},
+		{
+			name:   "钉钉名单空项",
+			body:   "im:\n  dingtalk:\n    client_id: d\n    client_secret: s\n    robot_code: r\n    conversation_id: c\n    allowed_staff_ids: [\"\"]\n",
+			expect: "allowed_staff_ids[0]",
+		},
+		{
+			name:   "企微缺 chat_id",
+			body:   "im:\n  wecom:\n    bot_id: b\n    secret: s\n",
+			expect: "im.wecom.chat_id",
+		},
+		{
+			name:   "企微密钥解析失败",
+			body:   "im:\n  wecom:\n    bot_id: b\n    secret: file:/nonexistent/wecom.secret\n    chat_id: c\n",
+			expect: "im.wecom.secret",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := Load(writeTemp(t, notifyBlock(tc.body)))
+			if err != nil {
+				t.Fatalf("加载配置: %v", err)
+			}
+			err = cfg.ValidateServer()
+			if err == nil || !strings.Contains(err.Error(), tc.expect) {
+				t.Fatalf("错误应含 %q，实际 %v", tc.expect, err)
+			}
+		})
+	}
+}

@@ -8,7 +8,7 @@
 - 实施计划：`docs/plans/v1.md`
 - 真实 provider 端到端验收：`docs/real-provider-e2e.md`
 
-能力和运维各有一份专题文档：`docs/tui.md`（界面与键位）、`docs/tls.md`、`docs/tokens.md`、`docs/observability.md`、`docs/sandbox.md`、`docs/mcp.md`、`docs/plugins.md`、`docs/skills.md`、`docs/project-extensions.md`、`docs/multi-root.md`、`docs/context-compaction.md`、`docs/memory.md`、`docs/restart-resume.md`、`docs/notifications.md`、`docs/policy-feed.md`、`docs/local-shell.md`、`docs/sessions.md`、`docs/web.md`、`docs/write-approval.md`、`docs/commands.md`（命令白名单与后台任务）、`docs/config.md`（配置查看与修改）、`docs/retention.md`（数据保留与清理）、`docs/session-prompt.md`（会话级附加提示）、`docs/mobile-approval.md`（手机审批链接）、`docs/im-approval.md`（飞书里点按钮审批）。分层、契约、多运行时与扩展点的完整说明见 `docs/design/architecture-v3.md`。还剩哪些工作、哪些明确不做，见 `docs/roadmap.md`。
+能力和运维各有一份专题文档：`docs/tui.md`（界面与键位）、`docs/tls.md`、`docs/tokens.md`、`docs/observability.md`、`docs/sandbox.md`、`docs/mcp.md`、`docs/plugins.md`、`docs/skills.md`、`docs/project-extensions.md`、`docs/multi-root.md`、`docs/context-compaction.md`、`docs/memory.md`、`docs/restart-resume.md`、`docs/notifications.md`、`docs/policy-feed.md`、`docs/local-shell.md`、`docs/sessions.md`、`docs/web.md`、`docs/write-approval.md`、`docs/commands.md`（命令白名单与后台任务）、`docs/config.md`（配置查看与修改）、`docs/retention.md`（数据保留与清理）、`docs/session-prompt.md`（会话级附加提示）、`docs/mobile-approval.md`（手机审批链接）、`docs/im-approval.md`（飞书/钉钉/企业微信里审批）。分层、契约、多运行时与扩展点的完整说明见 `docs/design/architecture-v3.md`。还剩哪些工作、哪些明确不做，见 `docs/roadmap.md`。
 
 ## 构建
 
@@ -309,6 +309,7 @@ make demo-mcp
 | v2.65 | 移动端审批：一次性票据 + `/m/a/<票据>` 手机页，webhook 带 `approval_url`，只能批这一次（ADR-0063） | ✅ |
 | v2.66 | 移动端审批不依赖 `public_url`：始终签发票据，未配时 webhook 给相对路径 `approval_path`，由接收端拼主机名 | ✅ |
 | v2.67 | 飞书审批机器人：长连接收卡片回调，点按钮即裁决；摘要进卡片、正文走网页，回复 1/2 兜底（ADR-0064） | ✅ |
+| v2.68 | 钉钉与企业微信审批：Stream / aibot 长连接，消息带摘要与详情链接，回复 1/2 裁决；三家通道抽成 `im.Channel`（ADR-0065） | ✅ |
 
 ## 安全边界
 

@@ -51,13 +51,6 @@ type Options struct {
 	Kind string
 }
 
-// cardSender 是推送审批卡片的能力（*impkg.Feishu 实现）。抽成接口只为了
-// 测试能替换掉网络：生产路径上它就是飞书机器人。
-type cardSender interface {
-	SendApproval(ctx context.Context, c impkg.Card) error
-	Close()
-}
-
 // Stack 是一次启动的全部资源。Close 幂等，按依赖逆序收尾。
 type Stack struct {
 	Cfg     *config.Config
@@ -76,7 +69,7 @@ type Stack struct {
 	// stopRetention 停止自动清理循环（storage.retention_days > 0 时才启动）。
 	stopRetention chan struct{}
 	notify        *notifypkg.Dispatcher
-	im            cardSender
+	im            []impkg.Channel
 	log           *slog.Logger
 	mcp           *mcppkg.Manager
 	plugin        *pluginpkg.Manager
@@ -101,8 +94,8 @@ func (s *Stack) Close() {
 	if s.stopRetention != nil {
 		close(s.stopRetention)
 	}
-	if s.im != nil {
-		s.im.Close()
+	for _, ch := range s.im {
+		ch.Close()
 	}
 	if s.notify != nil {
 		s.notify.Close()
@@ -131,7 +124,7 @@ func (s *Stack) Close() {
 // 这里是旁路：必须立刻返回。投递失败只记日志——审批本身仍在库里等着，
 // TUI、网页、webhook 都能看到它。
 func (s *Stack) observeIM(ev domain.Event, link func(approvalID, sessionID string) (url, path string)) {
-	if s.im == nil || ev.Type != domain.EventApprovalRequested {
+	if len(s.im) == 0 || ev.Type != domain.EventApprovalRequested {
 		return
 	}
 	var p domain.ApprovalRequestedPayload
@@ -146,7 +139,7 @@ func (s *Stack) observeIM(ev domain.Event, link func(approvalID, sessionID strin
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		if err := s.im.SendApproval(ctx, card); err != nil {
+		if err := impkg.SendAll(ctx, s.im, card); err != nil {
 			s.log.Warn("推送飞书审批卡片失败", "approval", card.ApprovalID, "err", err)
 		}
 	}()
@@ -266,16 +259,23 @@ func Open(ctx context.Context, opts Options) (*Stack, error) {
 		stack.notify.SetLinkBuilder(ticketLink)
 	}
 
-	// 飞书审批：长连接，不需要公网地址。连不上只记日志——IM 是旁路能力，
-	// 不该因为它不可用而让服务端起不来（与 webhook 一致）。
+	// IM 审批：三条通道各自长连接，都不需要公网。连不上只记日志——IM 是旁路
+	// 能力，不该因为它不可用而让服务端起不来（与 webhook 一致）。
+	handler := func(channel string) impkg.Handler {
+		return func(ctx context.Context, item impkg.Item, decision domain.Decision) error {
+			return application.ResolveApproval(ctx,
+				domain.SessionID(item.SessionID), domain.ApprovalID(item.ApprovalID),
+				decision, "通过"+channel+"审批")
+		}
+	}
 	if cfg.IM.Feishu.IsEnabled() {
-		imSecret, err := cfg.IM.Feishu.AppSecret.Resolve()
+		secret, err := cfg.IM.Feishu.AppSecret.Resolve()
 		if err != nil {
 			return fail(fmt.Errorf("im.feishu.app_secret: %w", err))
 		}
 		bot, err := impkg.NewFeishu(impkg.FeishuOptions{
 			AppID:        cfg.IM.Feishu.AppID,
-			AppSecret:    imSecret,
+			AppSecret:    secret,
 			ChatID:       cfg.IM.Feishu.ChatID,
 			AllowedUsers: cfg.IM.Feishu.AllowedUsers,
 			Domain:       cfg.IM.Feishu.Domain,
@@ -284,12 +284,45 @@ func Open(ctx context.Context, opts Options) (*Stack, error) {
 		if err != nil {
 			return fail(err)
 		}
-		stack.im = bot
-		bot.Start(ctx, func(ctx context.Context, item impkg.Item, decision domain.Decision) error {
-			return application.ResolveApproval(ctx,
-				domain.SessionID(item.SessionID), domain.ApprovalID(item.ApprovalID),
-				decision, "通过飞书审批")
+		bot.Start(ctx, handler("飞书"))
+		stack.im = append(stack.im, bot)
+	}
+	if cfg.IM.DingTalk.IsEnabled() {
+		secret, err := cfg.IM.DingTalk.ClientSecret.Resolve()
+		if err != nil {
+			return fail(fmt.Errorf("im.dingtalk.client_secret: %w", err))
+		}
+		bot, err := impkg.NewDingTalk(impkg.DingTalkOptions{
+			ClientID:        cfg.IM.DingTalk.ClientID,
+			ClientSecret:    secret,
+			RobotCode:       cfg.IM.DingTalk.RobotCode,
+			ConversationID:  cfg.IM.DingTalk.ConversationID,
+			AllowedStaffIDs: cfg.IM.DingTalk.AllowedStaffIDs,
+			Logger:          log,
 		})
+		if err != nil {
+			return fail(err)
+		}
+		bot.Start(ctx, handler("钉钉"))
+		stack.im = append(stack.im, bot)
+	}
+	if cfg.IM.WeCom.IsEnabled() {
+		secret, err := cfg.IM.WeCom.Secret.Resolve()
+		if err != nil {
+			return fail(fmt.Errorf("im.wecom.secret: %w", err))
+		}
+		bot, err := impkg.NewWeCom(impkg.WeComOptions{
+			BotID:        cfg.IM.WeCom.BotID,
+			Secret:       secret,
+			ChatID:       cfg.IM.WeCom.ChatID,
+			AllowedUsers: cfg.IM.WeCom.AllowedUsers,
+			Logger:       log,
+		})
+		if err != nil {
+			return fail(err)
+		}
+		bot.Start(ctx, handler("企业微信"))
+		stack.im = append(stack.im, bot)
 	}
 
 	// 后台命令表按单会话上限 4 条（超出由工具层报错，不排队）。

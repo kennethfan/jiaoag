@@ -17,6 +17,10 @@ type fakeSender struct {
 	err   error
 }
 
+func (f *fakeSender) Name() string { return "fake" }
+
+func (f *fakeSender) Start(context.Context, impkg.Handler) {}
+
 func (f *fakeSender) SendApproval(_ context.Context, c impkg.Card) error {
 	f.cards <- c
 	return f.err
@@ -35,7 +39,7 @@ func approvalEvent(t *testing.T, p domain.ApprovalRequestedPayload) domain.Event
 
 func TestObserveIMPushesApprovalCard(t *testing.T) {
 	sender := &fakeSender{cards: make(chan impkg.Card, 1)}
-	s := &Stack{im: sender, log: slog.Default()}
+	s := &Stack{im: []impkg.Channel{sender}, log: slog.Default()}
 	ev := approvalEvent(t, domain.ApprovalRequestedPayload{
 		ApprovalID: "apr_1", Kind: domain.ApprovalDiff, Path: "notes/a.md",
 		Reason: "工作区外写入需要确认",
@@ -67,7 +71,7 @@ func TestObserveIMPushesApprovalCard(t *testing.T) {
 
 func TestObserveIMIgnoresOtherEvents(t *testing.T) {
 	sender := &fakeSender{cards: make(chan impkg.Card, 1)}
-	s := &Stack{im: sender, log: slog.Default()}
+	s := &Stack{im: []impkg.Channel{sender}, log: slog.Default()}
 	ev, err := domain.NewEvent(domain.EventTaskStatus, "ses_1", "tsk_1", domain.TaskStatusPayload{
 		From: domain.TaskRunning, To: domain.TaskCompleted,
 	})
@@ -90,7 +94,7 @@ func TestObserveIMWithoutBotIsNoop(t *testing.T) {
 
 func TestObserveIMKeepsRelativePathWhenNoPublicURL(t *testing.T) {
 	sender := &fakeSender{cards: make(chan impkg.Card, 1)}
-	s := &Stack{im: sender, log: slog.Default()}
+	s := &Stack{im: []impkg.Channel{sender}, log: slog.Default()}
 	ev := approvalEvent(t, domain.ApprovalRequestedPayload{
 		ApprovalID: "apr_1", Kind: domain.ApprovalCommand, Command: []string{"rm", "-rf", "build"},
 	})

@@ -47,7 +47,58 @@ type Config struct {
 // 它是 notify 之外的另一条通道：webhook 给脚本，IM 给人。两条互不影响，
 // 只配其中之一也能用。
 type IM struct {
-	Feishu FeishuIM `yaml:"feishu"`
+	Feishu   FeishuIM   `yaml:"feishu"`
+	DingTalk DingTalkIM `yaml:"dingtalk"`
+	WeCom    WeComIM    `yaml:"wecom"`
+}
+
+// DingTalkIM 是钉钉机器人的配置。走 Stream 模式，不需要公网。
+//
+// 只有「消息 + 回复 1/2」，没有交互卡片：钉钉的卡片必须先到卡片平台建模板，
+// 那一步不适合塞进配置里。
+type DingTalkIM struct {
+	Enabled        *bool  `yaml:"enabled"`
+	ClientID       string `yaml:"client_id"`
+	ClientSecret   Secret `yaml:"client_secret"`
+	RobotCode      string `yaml:"robot_code"`
+	ConversationID string `yaml:"conversation_id"`
+	// AllowedStaffIDs 是允许裁决的 staffId 列表；空表示该群里谁回复都行。
+	AllowedStaffIDs []string `yaml:"allowed_staff_ids"`
+}
+
+// Configured 报告是否填了钉钉必需的字段。
+func (d DingTalkIM) Configured() bool {
+	return strings.TrimSpace(d.ClientID) != "" || strings.TrimSpace(d.ConversationID) != ""
+}
+
+// IsEnabled 报告是否启用：显式 enabled 优先，否则「填了 client_id 就算启用」。
+func (d DingTalkIM) IsEnabled() bool {
+	if d.Enabled != nil {
+		return *d.Enabled
+	}
+	return d.Configured()
+}
+
+// WeComIM 是企业微信「智能机器人」的配置。同样走长连接，不需要公网。
+type WeComIM struct {
+	Enabled      *bool    `yaml:"enabled"`
+	BotID        string   `yaml:"bot_id"`
+	Secret       Secret   `yaml:"secret"`
+	ChatID       string   `yaml:"chat_id"`
+	AllowedUsers []string `yaml:"allowed_users"`
+}
+
+// Configured 报告是否填了企业微信必需的字段。
+func (w WeComIM) Configured() bool {
+	return strings.TrimSpace(w.BotID) != "" || strings.TrimSpace(w.ChatID) != ""
+}
+
+// IsEnabled 报告是否启用：显式 enabled 优先，否则「填了 bot_id 就算启用」。
+func (w WeComIM) IsEnabled() bool {
+	if w.Enabled != nil {
+		return *w.Enabled
+	}
+	return w.Configured()
 }
 
 // FeishuIM 是飞书自建应用机器人的配置。
@@ -933,6 +984,72 @@ func validMCPName(s string) bool {
 //
 // 只配一半不放过：机器人连不上只会安静地不发消息，配置错误应该在启动时暴露。
 func (c *Config) validateIM() error {
+	if err := c.validateFeishu(); err != nil {
+		return err
+	}
+	if err := c.validateDingTalk(); err != nil {
+		return err
+	}
+	return c.validateWeCom()
+}
+
+// validateDingTalk 校验钉钉机器人：启用时五个字段都要齐。
+func (c *Config) validateDingTalk() error {
+	d := c.IM.DingTalk
+	if !d.IsEnabled() {
+		return nil
+	}
+	for field, value := range map[string]string{
+		"client_id":       d.ClientID,
+		"robot_code":      d.RobotCode,
+		"conversation_id": d.ConversationID,
+	} {
+		if strings.TrimSpace(value) == "" {
+			return fmt.Errorf("im.dingtalk.%s 不能为空（已启用钉钉审批）", field)
+		}
+	}
+	if d.ClientSecret == "" {
+		return errors.New("im.dingtalk.client_secret 不能为空（已启用钉钉审批）")
+	}
+	if _, err := d.ClientSecret.Resolve(); err != nil {
+		return fmt.Errorf("im.dingtalk.client_secret: %w（支持明文 / $ENV_NAME / file:/path）", err)
+	}
+	for i, id := range d.AllowedStaffIDs {
+		if strings.TrimSpace(id) == "" {
+			return fmt.Errorf("im.dingtalk.allowed_staff_ids[%d] 不能为空", i)
+		}
+	}
+	return nil
+}
+
+// validateWeCom 校验企业微信智能机器人。
+func (c *Config) validateWeCom() error {
+	w := c.IM.WeCom
+	if !w.IsEnabled() {
+		return nil
+	}
+	if strings.TrimSpace(w.BotID) == "" {
+		return errors.New("im.wecom.bot_id 不能为空（已启用企业微信审批）")
+	}
+	if strings.TrimSpace(w.ChatID) == "" {
+		return errors.New("im.wecom.chat_id 不能为空（已启用企业微信审批）")
+	}
+	if w.Secret == "" {
+		return errors.New("im.wecom.secret 不能为空（已启用企业微信审批）")
+	}
+	if _, err := w.Secret.Resolve(); err != nil {
+		return fmt.Errorf("im.wecom.secret: %w（支持明文 / $ENV_NAME / file:/path）", err)
+	}
+	for i, id := range w.AllowedUsers {
+		if strings.TrimSpace(id) == "" {
+			return fmt.Errorf("im.wecom.allowed_users[%d] 不能为空", i)
+		}
+	}
+	return nil
+}
+
+// validateFeishu 校验飞书机器人：启用时必须齐全，密钥必须可解析。
+func (c *Config) validateFeishu() error {
 	f := c.IM.Feishu
 	if !f.IsEnabled() {
 		return nil

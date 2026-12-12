@@ -244,3 +244,24 @@ im:
     allowed_users: []
     # 可选：Lark 国际版填 https://open.larksuite.com，留空用飞书。
     # domain: https://open.larksuite.com
+
+  # 钉钉：Stream 模式，同样不需要公网。没有交互卡片，靠「回复 1 / 2」裁决。
+  dingtalk:
+    enabled: false
+    client_id: dingxxxxxxxxxxxx
+    client_secret: file:~/.config/jiaoag/dingtalk.secret
+    # 开发者后台「机器人」页的 robotCode。
+    robot_code: dingxxxxxxxxxxxx
+    # 推消息的群 openConversationId（不是 chatId）。
+    conversation_id: cidxxxxxxxxxxxx
+    # 可选：允许裁决的 staffId 列表；留空表示该群里谁回复都行。
+    allowed_staff_ids: []
+
+  # 企业微信「智能机器人」：aibot 长连接，不需要公网。
+  wecom:
+    enabled: false
+    bot_id: botxxxxxxxxxxxx
+    secret: file:~/.config/jiaoag/wecom.secret
+    # 推消息的群 chatid；只接受这个群里的回复。
+    chat_id: wrxxxxxxxxxxxx
+    allowed_users: []

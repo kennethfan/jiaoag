@@ -1,17 +1,21 @@
-# 飞书审批
+# IM 审批
 
-人不在电脑前时，审批卡片会出现在飞书群里；点「批准一次」或「拒绝」就完成裁决，
-不用打开浏览器。
+人不在电脑前时，审批会出现在聊天里；回复一条消息（或点按钮）就完成裁决，不用
+打开浏览器。
 
-## 为什么是长连接
+## 三条通道
 
-飞书的卡片回调传统上要求一个公网 HTTPS 地址。jiaoag 是单人自托管，很可能在
-家里的 NAT 后面，为了一次审批去准备公网、证书、反代不划算。
+| 通道 | 连接方式 | 形态 | 需要什么 |
+|---|---|---|---|
+| 飞书 | 自建应用长连接（`ws`） | **交互卡片**，按钮「批准一次 / 拒绝」 | `app_id` / `app_secret` / `chat_id` |
+| 钉钉 | Stream 模式（官方 SDK） | markdown 消息，**回复 `1` / `2`** | `client_id` / `client_secret` / `robot_code` / `conversation_id` |
+| 企业微信 | 智能机器人 aibot 长连接 | markdown 消息，**回复 `1` / `2`** | `bot_id` / `secret` / `chat_id` |
 
-飞书开放平台支持**长连接**：进程主动连出去，事件与卡片回调都从这条连接回来。
-所以这个功能只需要一个自建应用的凭证，**不需要公网、不需要证书**。
+三者都**不需要公网地址、证书或反代**：进程主动连出去，回调从这条连接回来。
 
-代价：只有飞书（Lark）这一条通道；协议是私有的，必须用官方 SDK。
+只有飞书有按钮，原因是钉钉的互动卡片必须先去卡片平台建模板、企微的卡片回调协议
+也不开放；「消息 + 回复 1/2」是三家都能稳定做到的形态。三条通道可以同时开，
+同一条审批会各推一份，谁先裁决谁生效（裁决本身是 CAS）。
 
 ## 配置
 
@@ -23,35 +27,57 @@ im:
     app_secret: file:~/.config/jiaoag/feishu.secret
     chat_id: oc_xxxxxxxxxxxx
     allowed_users: []          # 可选：留空表示该群里谁点都行
-    # domain: https://open.larksuite.com   # Lark 国际版
+
+  dingtalk:
+    enabled: true
+    client_id: dingxxxxxxxxxxxx
+    client_secret: file:~/.config/jiaoag/dingtalk.secret
+    robot_code: dingxxxxxxxxxxxx
+    conversation_id: cidxxxxxxxxxxxx     # 群 openConversationId，不是 chatId
+    allowed_staff_ids: []
+
+  wecom:
+    enabled: true
+    bot_id: botxxxxxxxxxxxx
+    secret: file:~/.config/jiaoag/wecom.secret
+    chat_id: wrxxxxxxxxxxxx
+    allowed_users: []
 ```
 
-| 字段 | 说明 |
-|---|---|
-| `app_id` / `app_secret` | 开发者后台 →「凭证与基础信息」。secret 支持明文 / `$ENV` / `file:` |
-| `chat_id` | 审批卡片推往的群（`oc_` 开头）。只接受这个群里的回复 |
-| `allowed_users` | 允许裁决的 `open_id` 列表；非空时其他人点击只回「无权审批」 |
-| `enabled` | 不写时「填了 `app_id` 就算启用」；显式 `false` 可临时关掉 |
-
-启用后缺字段会**启动报错**：机器人连不上却安静地不发消息，比启动失败更难查。
+`enabled` 不写时「填了 `client_id` / `bot_id` / `app_id` 就算启用」；显式 `false`
+可临时关掉。启用后缺字段会**启动报错**：机器人连不上却安静地不发消息，比启动
+失败更难查。
 
 ## 一次性设置
 
-1. 在 [开发者后台](https://open.feishu.cn/app) 建一个**企业自建应用**。
-2. 「凭证与基础信息」抄 `App ID` / `App Secret`。
-3. 「权限管理」开通：
-   - `im:message`（发送消息）
-   - `im:message.receive_v1`（接收群消息，文本兜底需要）
-   - 卡片回调不需要单独权限，但要在「事件与回调」里开启。
-4. 「事件与回调」→ **订阅方式选「使用长连接接收事件」**，并订阅：
-   - `im.message.receive_v1`
-   - 回调：`card.action.trigger`
-5. 「应用发布」后把机器人拉进你给自己建的群，群设置里复制 `chat_id`
-   （或调用「获取群列表」接口）。
-6. 填进配置，重启 `jiaoag serve` 或 `jiaoag`。日志里出现
-   `飞书长连接已就绪` 即成功。
+### 飞书
 
-## 卡片长什么样
+1. [开发者后台](https://open.feishu.cn/app) 建**企业自建应用**，抄 `App ID` /
+   `App Secret`。
+2. 「权限管理」开通 `im:message`（发消息）与 `im:message.receive_v1`（收群消息）。
+3. 「事件与回调」→ 订阅方式选**使用长连接接收事件**，订阅 `im.message.receive_v1`
+   与回调 `card.action.trigger`。
+4. 发布应用，把机器人拉进自己的群，复制群的 `chat_id`。
+
+### 钉钉
+
+1. [开发者后台](https://open-dev.dingtalk.com) 建**企业内部应用**，开「机器人」能力。
+2. 抄 `Client ID` / `Client Secret`（应用凭证）与 `robotCode`（机器人页）。
+3. 「机器人」页把**消息接收模式**设为 **Stream 模式**（不用填回调 URL）。
+4. 把机器人拉进群，取群的 `openConversationId`（可通过「获取群会话」接口或
+   机器人回调里的 `conversationId` 得到）。
+5. 权限：`机器人发送群聊消息`（`Robot.Message.Write`）用于主动推送。
+
+### 企业微信
+
+1. 企业微信管理后台 → 应用管理 → **智能机器人**，创建机器人，抄 `bot_id` 与
+   `secret`。
+2. 开启「长连接」接收消息（不需要配置回调 URL）。
+3. 把机器人拉进群，取群 `chatid`。
+
+## 消息长什么样
+
+飞书是卡片：
 
 ```
 ┌ 待审批 · 写文件 ────────────────────┐
@@ -63,30 +89,40 @@ im:
 └──────────────────────────────────────┘
 ```
 
-- 「查看详情」只在配了 `server.public_url` 时出现——相对路径没有主机名，点了是 404。
-  详情页就是 [移动端审批](mobile-approval.md) 的那一页。
-- 命令类卡片显示整条命令（`shell` 形态显示原文），外部工具显示工具名与参数。
-- diff 正文不在卡片里：聊天窗口放不下，也不该把代码内容复制到第三方服务器。
+钉钉与企业微信是文本：
+
+```
+【待审批 · 写文件】
+会话：ses_1f3c…
+任务：tsk_9a2b…
+目标：notes/a.md
+为什么问：工作区外写入需要确认
+详情：https://jiaog.example.com/m/a/v1.abc
+
+回复 1 批准 / 2 拒绝
+```
+
+- 「详情」/「查看详情」只在配了 `server.public_url` 时出现——相对路径对方打不开。
+  详情页就是 [移动端审批](mobile-approval.md) 那一页。
+- 命令类显示整条命令（`shell` 形态显示原文），外部工具显示工具名与参数。
+- diff 正文不在消息里：聊天窗口放不下，也不该把代码内容复制到第三方服务器。
 
 ## 文本兜底
 
-回复 `1` = 批准一次，`2` = 拒绝。
+回复 `1` = 批准一次，`2` = 拒绝。作用于**该会话最近推送的那一条审批**。
 
-它作用于**该群最近推送的那一条审批**。同时有多条待办时请回 TUI 或网页——只留
-一条的用意就是「回复 1 指向明确的对象」，多了必然批错。
-
-这条退路存在的理由：如果开发者后台把回调订阅方式留成了 HTTP，卡片按钮点下去
-不会有任何反应，但文本回复仍然能走通。
+同时有多条待办时请回 TUI 或网页——只留一条的用意就是「回复 1 指向明确的对象」。
+飞书也保留了这条退路：如果开发者后台把回调订阅方式留成了 HTTP，按钮点不动，
+回复仍然能批。
 
 ## 裁决的语义
 
-与 TUI、网页完全一致：
+三家都走 `app.ResolveApproval`，与 TUI、网页完全一致：
 
-- 走 `approval.resolve` 的同一条实现，写 `approvals` 表（CAS），发
-  `approval.resolved` 事件，审计 `actor=user`；
-- 只能 `allow_once` / `deny`，**不能** `allow_session`（持续授权必须在桌面端做）；
+- 写 `approvals` 表（CAS），发 `approval.resolved` 事件，审计 `actor=user`；
+- 只能 `allow_once` / `deny`，**不能** `allow_session`；
 - 不支持多块 diff 逐块勾选，多块默认整份；
-- `approvals.note` 记为「通过飞书审批」，事后能区分渠道。
+- `approvals.note` 记「通过飞书/钉钉/企业微信审批」，事后能区分渠道。
 
 ## 观测
 
@@ -94,23 +130,23 @@ im:
 -- 最近通过 IM 裁决的审批
 SELECT id, task_id, kind, decision, note, resolved_at
 FROM approvals
-WHERE note = '通过飞书审批'
+WHERE note LIKE '通过%审批'
 ORDER BY resolved_at DESC
 LIMIT 20;
 ```
 
 日志关键字：
 
-- `飞书长连接已就绪` / `飞书长连接已断开` / `飞书长连接出错`
-- `已推送飞书审批卡片 approval=apr_… kind=diff`
+- `飞书长连接已就绪` / `企业微信长连接已就绪` / `钉钉 Stream 连接已断开`
+- `已推送飞书审批卡片` / `已推送钉钉审批消息` / `已推送企业微信审批消息`
 - `推送飞书审批卡片失败`（投递失败只记日志，审批仍在库里）
-- `飞书审批：操作者不在允许名单`
+- `操作者不在允许名单`
 
 ## 边界
 
-- **投递失败不影响审批本身**：卡片发不出去，TUI、网页、webhook 仍然看得到。
-- **卡片是快照**：审批在别的渠道被裁决后，群里的卡片不会自动变成「已处理」；
-  再点按钮会收到 toast 提示。
+- **投递失败不影响审批本身**：某条通道挂了，TUI、网页、webhook 与其它通道仍能看到。
+- **消息是快照**：审批在别处被裁决后，聊天里的那条不会自动变成「已处理」；飞书再点
+  按钮会收到 toast，钉钉/企微再回复 `1` 会因为没有待办而被忽略。
 - **不补推**：长连接断开期间错过的审批不会在重连后补发。
-- **只有飞书**：Telegram/Slack 需要各自的适配器，目前没做。
-- 不配 `im.feishu` 时，SDK 代码不会被调用。
+- 钉钉/企微**只认文本 `1` / `2`**，不是自然语言。
+- 不配 `im.*` 时，对应 SDK 代码不会被调用。

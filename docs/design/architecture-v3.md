@@ -57,7 +57,7 @@
 | `internal/mcp` | MCP stdio 客户端与工具源：连接缓存、命名清洗、工具过滤、外部工具审批 |
 | `internal/plugin` | 第三方 stdio 插件宿主：换行分隔 JSON-RPC，插件只声明意图 |
 | `internal/notify` | Webhook 通知：审批与终态，异步有界队列、重试、可选 HMAC |
-| `internal/im` | 飞书审批机器人：长连接收卡片回调与群消息，点按钮即裁决（ADR-0064） |
+| `internal/im` | IM 审批通道：飞书（卡片按钮）、钉钉（Stream）、企业微信（aibot），统一 `Channel` 接口（ADR-0064/0065） |
 | `internal/policyfeed` | 签名规则 feed：ed25519 验签、有效期与回滚检查、原子落盘 |
 | `internal/tui` | 渲染、输入、面板、斜杠命令与补全；`!命令` 经 `localshell` 在客户端执行 |
 | `internal/localshell` | 客户端本机命令：`sh -c` / `cmd /c`、逐行流式、超时与整组杀 |
@@ -203,7 +203,7 @@ workspace:memory    MEMORY.md（主根 ≤8 KB；挂附加根时最多 16 KB，�
 | 规则 | `policy.d/*.yaml` + 签名 feed | 只有 `default.yaml` 可放宽；其余与 feed 只能收紧；publish/deploy 底线在代码里 |
 | 执行后端 | `exec.Backend` | 只能由宿主选择（direct / sandbox），工具无权指定 |
 | 通知 | Webhook | 只推审批与终态，异步有界，可带 HMAC |
-| IM 审批 | 飞书长连接 | 卡片摘要 + 按钮（仅 `allow_once`/`deny`），文本回复 1/2 兜底，缺字段启动报错 |
+| IM 审批 | 三家长连接 | 飞书卡片按钮；钉钉/企微消息 + 回复 1/2；都只做 `allow_once`/`deny`，缺字段启动报错（ADR-0064/0065） |
 
 不变量不可插：事件语义、状态机与审批流、权限判定的放宽方向。
 
@@ -241,7 +241,7 @@ workspace:memory    MEMORY.md（主根 ≤8 KB；挂附加根时最多 16 KB，�
 |---|---|
 | 传输 | 默认只监听回环；`tls_cert`/`tls_key` 同时配置才启用 wss；反代同样支持 |
 | 观测接口 | `/healthz` 匿名只回 ok；`/api/info`、`/metrics` 需令牌，指标不含内容型数据 |
-| 移动端审批 | 飞书群里点按钮即裁决（长连接，不需公网，ADR-0064）；或通知里的链接带一次性票据（HMAC、默认 30m、只覆盖一条审批、只能 `allow_once`/`deny`）；票据在 WS 上是受限身份，只许 `approval.resolve`（ADR-0063） |
+| 移动端审批 | 飞书群里点按钮、钉钉/企微回复 1/2 即裁决（长连接，不需公网，ADR-0064/0065）；或通知里的链接带一次性票据（HMAC、默认 30m、只覆盖一条审批、只能 `allow_once`/`deny`）；票据在 WS 上是受限身份，只许 `approval.resolve`（ADR-0063） |
 | 访问令牌 | 库里的 sha256 为唯一真相（配置只在库空时播种）；每令牌 `server.token_rate_limit` 次/分钟；轮换/吊销靠版本号轮询，≤2s 生效 |
 | 认证 | 命名令牌 `server.tokens[]`，可标 `read_only`；SIGHUP 热重载；只读令牌在契约层被拦写 |
 | 文件 | 路径越界防护；`.git` 拒写；写入走 diff + CAS；敏感路径（`.env*`、密钥、`AGENTS.md`、`Makefile` 等）始终审批 |
