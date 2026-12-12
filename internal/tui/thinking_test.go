@@ -17,45 +17,68 @@ func TestThinkingDeltaAccumulates(t *testing.T) {
 	if m.thought != "先看再看" {
 		t.Fatalf("思考增量未累加: %q", m.thought)
 	}
-	// 思考期间仍然展开显示，正文没开始。
+	// 短文在窗口态下直接铺开，流式期间就能看到。
 	if view := m.View().Content; !strings.Contains(view, "先看再看") {
 		t.Fatalf("流式思考应可见\n%s", view)
 	}
 }
 
-func TestTextDeltaCollapsesThinking(t *testing.T) {
+// 长思考默认只占 8 行，余下的靠 ctrl+t 展开；否则一段长思考会把整屏吃掉。
+func TestThinkingWindowLimitsLongThought(t *testing.T) {
 	m := newModel(t)
+	long := strings.Join([]string{
+		"行1", "行2", "行3", "行4", "行5", "行6",
+		"行7", "行8", "行9", "行10", "行11", "行12",
+	}, "\n")
 	m.handleEnvelope(eventEnvelope(t, 0, domain.EventAssistantThinkingDelta,
-		domain.AssistantThinkingDeltaPayload{Text: "一二三四五"}))
+		domain.AssistantThinkingDeltaPayload{Text: long}))
 	m.handleEnvelope(eventEnvelope(t, 0, domain.EventAssistantDelta,
 		domain.AssistantDeltaPayload{Text: "答"}))
 
-	if !m.thoughtFinal {
-		t.Fatal("正文开始后思考应折叠")
-	}
 	view := m.View().Content
-	if strings.Contains(view, "一二三四五") {
-		t.Fatalf("折叠后不该显示全文\n%s", view)
+	for _, want := range []string{"共 12 行", "显示前 8 行", "行1", "行8"} {
+		if !strings.Contains(view, want) {
+			t.Errorf("窗口态缺少 %q\n%s", want, view)
+		}
 	}
-	if !strings.Contains(view, "思考（5 字，ctrl+t 展开）") {
-		t.Fatalf("缺少折叠提示\n%s", view)
+	if strings.Contains(view, "行9") {
+		t.Fatalf("窗口态不该显示第 9 行以后\n%s", view)
 	}
 }
 
-func TestCtrlTTogglesThinking(t *testing.T) {
+func TestCtrlTCyclesThinkingStates(t *testing.T) {
 	m := newModel(t)
+	long := strings.Join([]string{
+		"行1", "行2", "行3", "行4", "行5", "行6",
+		"行7", "行8", "行9", "行10", "行11", "行12",
+	}, "\n")
 	m.handleEnvelope(eventEnvelope(t, 0, domain.EventAssistantThinkingDelta,
-		domain.AssistantThinkingDeltaPayload{Text: "展开我"}))
+		domain.AssistantThinkingDeltaPayload{Text: long}))
 	m.handleEnvelope(eventEnvelope(t, 0, domain.EventAssistantDelta,
 		domain.AssistantDeltaPayload{Text: "答"}))
 
+	// 窗口 → 全文
 	m.Update(keyMsg("ctrl+t"))
-	if view := m.View().Content; !strings.Contains(view, "展开我") {
-		t.Fatalf("ctrl+t 应展开全文\n%s", view)
+	view := m.View().Content
+	if !strings.Contains(view, "行12") || !strings.Contains(view, "收起") {
+		t.Fatalf("第一次 ctrl+t 应展开全文\n%s", view)
 	}
+
+	// 全文 → 折叠成一行
 	m.Update(keyMsg("ctrl+t"))
-	if view := m.View().Content; strings.Contains(view, "展开我") {
-		t.Fatalf("再次 ctrl+t 应折回\n%s", view)
+	view = m.View().Content
+	if strings.Contains(view, "行1") {
+		t.Fatalf("第二次 ctrl+t 应折叠成一行\n%s", view)
+	}
+	if !strings.Contains(view, "ctrl+t 展开）") {
+		t.Fatalf("折叠态应有展开提示\n%s", view)
+	}
+
+	// 折叠 → 回到窗口
+	m.Update(keyMsg("ctrl+t"))
+	view = m.View().Content
+	if !strings.Contains(view, "显示前 8 行") || strings.Contains(view, "行9") {
+		t.Fatalf("第三次 ctrl+t 应回到 8 行窗口\n%s", view)
 	}
 }
 
@@ -74,17 +97,9 @@ func TestPersistedThinkingFlushesPrevious(t *testing.T) {
 	if !strings.Contains(joined, "⋯ 思考 #1（5 字）") {
 		t.Fatalf("上一轮应折成摘要行\n%s", joined)
 	}
-	// 落库的思考代表这一轮已经想完了：默认折叠，ctrl+t 可以展开。
-	view := m.View().Content
-	if strings.Contains(view, "第二轮思考") {
-		t.Fatalf("落库思考默认应折叠\n%s", view)
-	}
-	if !strings.Contains(view, "思考（5 字，ctrl+t 展开）") {
-		t.Fatalf("缺少折叠提示\n%s", view)
-	}
-	m.Update(keyMsg("ctrl+t"))
-	if open := m.View().Content; !strings.Contains(open, "第二轮思考") {
-		t.Fatalf("ctrl+t 应展开最近一轮\n%s", open)
+	// 短文在窗口态下直接铺开：回放也要能看到它，而不是一片空白。
+	if view := m.View().Content; !strings.Contains(view, "第二轮思考") {
+		t.Fatalf("窗口态应显示短文全文\n%s", view)
 	}
 }
 
@@ -105,11 +120,13 @@ func TestAssistantStartClearsThinking(t *testing.T) {
 
 func TestResetViewClearsThinking(t *testing.T) {
 	m := newModel(t)
+	m.thoughtMode = thoughtAll
 	m.handleEnvelope(eventEnvelope(t, 0, domain.EventAssistantThinkingDelta,
 		domain.AssistantThinkingDeltaPayload{Text: "想"}))
 	m.resetView()
-	if m.thought != "" || m.thoughtFinal || m.thoughtOpen {
-		t.Fatalf("resetView 应清空思考状态: %+v", m.thought)
+	if m.thought != "" || m.thoughtFinal || m.thoughtMode != thoughtWindow {
+		t.Fatalf("resetView 应清空思考状态并回到窗口态: %q %v %d",
+			m.thought, m.thoughtFinal, m.thoughtMode)
 	}
 }
 

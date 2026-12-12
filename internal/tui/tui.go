@@ -154,7 +154,9 @@ type Model struct {
 	thought      string
 	thoughtRound int
 	thoughtFinal bool
-	thoughtOpen  bool
+	// thoughtMode 决定思考内容怎么显示：折叠成一行、限高窗口（默认）、全文。
+	// 它是显示偏好，不影响落库的 assistant.thinking 事件。
+	thoughtMode int
 	// toolPending 记着每个工具调用那一行在对话里的位置与原文：结果回来时
 	// 改写这一行（「⚙ 调用 · ✔ 12 ms」），而不是再补一行「↳ …」。
 	toolPending map[string]*pendingTool
@@ -693,9 +695,10 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// ctrl+f 切全屏：全屏时状态栏才真正钉在终端底行，代价是退出后没有
 	// scrollback。属于显示偏好，任何面板打开时都可以切。
 	if key == "ctrl+t" {
-		// 思考内容默认折叠：它是解释「为什么这么做」的旁注，不是回答本身。
+		// 三态循环：窗口 → 全文 → 折叠成一行 → 窗口。默认给窗口：
+		// 思考是解释「为什么这么做」的旁注，但完全藏起来又看不出模型在干什么。
 		if m.thought != "" {
-			m.thoughtOpen = !m.thoughtOpen
+			m.thoughtMode = (m.thoughtMode + 1) % 3
 		}
 		return m, nil
 	}
@@ -1367,6 +1370,54 @@ func (m *Model) handleEnvelope(env protocol.Envelope) tea.Cmd {
 //
 // 全文仍然在事件日志里（assistant.thinking）；这里只保留「有过一段思考、
 // 多少字」，避免多轮推理把对话撑满。
+// 思考内容的显示状态：折叠成一行 / 限高窗口 / 全文。
+const (
+	// 顺序即 ctrl+t 的循环顺序：窗口 → 全文 → 折叠 → 窗口。
+	// 零值必须是窗口：忘了初始化的地方也不该变成「只剩一行」。
+	thoughtWindow = iota
+	thoughtAll
+	thoughtFolded
+)
+
+// thoughtWindowLines 是窗口态显示的行数：够看出思路，又不至于把回答顶出屏幕。
+const thoughtWindowLines = 8
+
+// appendThought 按当前状态渲染思考块。
+//
+// 窗口态固定显示前 8 行并注明总行数：思考通常前几行就交代了判断依据，
+// 后面多是重复推演。想看全按 ctrl+t；想彻底不占地方再按一次折成一行。
+func (m *Model) appendThought(emit func(string)) {
+	if m.thought == "" {
+		return
+	}
+	lines := strings.Split(m.thought, "\n")
+	total := len(lines)
+	s := m.styler
+	switch m.thoughtMode {
+	case thoughtFolded:
+		emit(s.paint(styleMuted,
+			fmt.Sprintf("⋯ 思考（%d 字，ctrl+t 展开）", len([]rune(m.thought)))))
+		return
+	case thoughtAll:
+		if total > thoughtWindowLines {
+			emit(s.paint(styleMuted, fmt.Sprintf("⋯ 思考（共 %d 行，ctrl+t 收起）", total)))
+		}
+	default: // thoughtWindow
+		if total > thoughtWindowLines {
+			emit(s.paint(styleMuted,
+				fmt.Sprintf("⋯ 思考（共 %d 行，显示前 %d 行，ctrl+t 展开全部）", total, thoughtWindowLines)))
+			lines = lines[:thoughtWindowLines]
+		}
+	}
+	for i, part := range lines {
+		if i == 0 {
+			emit(s.paint(styleMuted, "⋯ "+part))
+		} else {
+			emit(s.paint(styleMuted, "  "+part))
+		}
+	}
+}
+
 func (m *Model) flushThought() {
 	if m.thought == "" {
 		return
@@ -1381,7 +1432,7 @@ func (m *Model) flushThought() {
 	m.thoughtFinal = false
 	m.toolPending = nil
 	m.clearActivity()
-	m.thoughtOpen = false
+	m.thoughtMode = thoughtWindow
 }
 
 func (m *Model) handleEvent(env protocol.Envelope) tea.Cmd {
@@ -1724,21 +1775,8 @@ func (m *Model) View() tea.View {
 		// 按「条目数」算高度会低估实际占用的行数，底部区就被推出屏幕。
 		appendContent(m.styler.stylizeLine(line))
 	}
-	// 思考内容：流式期间全文可见，正文一开始就折成一行；ctrl+t 可以再展开。
-	if m.thought != "" {
-		if m.thoughtFinal && !m.thoughtOpen {
-			appendContent(m.styler.paint(styleMuted,
-				fmt.Sprintf("⋯ 思考（%d 字，ctrl+t 展开）", len([]rune(m.thought)))))
-		} else {
-			for i, part := range strings.Split(m.thought, "\n") {
-				if i == 0 {
-					appendContent(m.styler.paint(styleMuted, "⋯ "+part))
-				} else {
-					appendContent(m.styler.paint(styleMuted, "  "+part))
-				}
-			}
-		}
-	}
+	// 思考内容：默认限高窗口，ctrl+t 在「窗口 / 全文 / 折叠」之间循环。
+	m.appendThought(appendContent)
 	if m.stream != "" {
 		// 流式文本里带换行是常态：按行拆开，首行带角色前缀，续行缩进两格。
 		// 只有这样，光标（▏）才会落在真正最后一行的末尾。
@@ -2444,7 +2482,7 @@ func tailDisplay(s string, width int) string {
 // 全量重放前先清空：历史、流式文本残余、待审批面板都从事件与快照重建。
 func (m *Model) resetView() {
 	m.taskID, m.taskStatus, m.stream = "", "", ""
-	m.thought, m.thoughtRound, m.thoughtFinal, m.thoughtOpen = "", 0, false, false
+	m.thought, m.thoughtRound, m.thoughtFinal, m.thoughtMode = "", 0, false, thoughtWindow
 	m.lastSeq = 0
 	m.runTaskID = ""
 	m.queue = nil
