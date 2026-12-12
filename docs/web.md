@@ -39,6 +39,12 @@ jiaoag serve -config ~/.config/jiaoag/config.yaml   # 默认 127.0.0.1:8787
 
 后台会话（没在看的那条标签）依然跑；标签上会出徽标：`!` 待审批、`●` 运行中、`◌` 排队、`·N` 未读。
 
+## 思考内容
+
+推理模型（DeepSeek R1、OpenRouter 上的推理模型、Anthropic extended thinking）的
+思考会以灰色可折叠块显示：推理进行时展开，结束后收成 `⋯ 思考 #N（M 字）` 的
+`<details>`，点开看全文。它只用于展示，不会回填给模型。
+
 ## 写入审批
 
 和 TUI 共用同一套判定：默认 `agent.write_approval: workspace` 下，工作区与临时目录内的

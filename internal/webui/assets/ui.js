@@ -162,9 +162,35 @@ function renderLog() {
   const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
   const frag = document.createDocumentFragment();
   for (const m of state.messages) frag.appendChild(renderItem(m));
+  if (state.thought) frag.appendChild(renderThought(state.thought, state.thoughtRound, true));
   if (state.stream) frag.appendChild(renderStream());
   log.replaceChildren(frag);
   if (atBottom) log.scrollTop = log.scrollHeight;
+}
+
+// renderThought 渲染一段思考：流式时直接展开，落库的折进 <details>。
+function renderThought(text, round, streaming) {
+  const chars = [...text].length;
+  if (streaming) {
+    const wrap = document.createElement('div');
+    wrap.className = 'msg thought streaming';
+    wrap.appendChild(label('⋯ 思考', 'muted'));
+    const body = document.createElement('div');
+    body.className = 'text';
+    body.textContent = text;
+    wrap.appendChild(body);
+    return wrap;
+  }
+  const details = document.createElement('details');
+  details.className = 'msg thought';
+  const summary = document.createElement('summary');
+  summary.textContent = `⋯ 思考${round ? ' #' + round : ''}（${chars} 字）`;
+  details.appendChild(summary);
+  const body = document.createElement('div');
+  body.className = 'text';
+  body.textContent = text;
+  details.appendChild(body);
+  return details;
 }
 
 function renderStream() {
@@ -208,6 +234,8 @@ function renderItem(m) {
       }
       return el;
     }
+    case 'thinking':
+      return renderThought(m.text, m.round, false);
     case 'assistant': {
       const el = document.createElement('div');
       el.className = 'msg assistant';

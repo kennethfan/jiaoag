@@ -35,6 +35,9 @@ const (
 	DefaultContextBudget = 32000
 	// minContextBudget 防止上下文超限重试把预算压到不可用的程度（token）。
 	minContextBudget = 512
+	// maxThinkingBytes 是单轮思考落库的上限。思考是给人看的，不是回填给模型
+	// 的上下文；为了完整保留把事件日志撑大不值得。
+	maxThinkingBytes = 64 << 10
 )
 
 // Recorder 是 agent 对应用层的全部要求。
@@ -340,9 +343,14 @@ func (a *Agent) callModel(ctx context.Context, task domain.Task, round int, req 
 		usage = domain.TokenUsage{PromptTokens: resp.Usage.PromptTokens, CompletionTokens: resp.Usage.CompletionTokens}
 	} else {
 		var b strings.Builder
+		var thought strings.Builder
 		acc := newToolAccumulator()
 
 		err = streamer.ChatStream(ctx, req, func(c llm.Chunk) error {
+			if c.ThinkingDelta != "" {
+				thought.WriteString(c.ThinkingDelta)
+				a.publishThinkingDelta(ctx, task, c.ThinkingDelta)
+			}
 			if c.TextDelta != "" {
 				b.WriteString(c.TextDelta)
 				a.publishDelta(ctx, task, c.TextDelta)
@@ -360,6 +368,19 @@ func (a *Agent) callModel(ctx context.Context, task domain.Task, round int, req 
 		})
 		if err != nil {
 			return llm.Message{}, domain.TokenUsage{}, err
+		}
+
+		// 思考全文单独一条事件：它不进上下文（回填会被模型当成自己说过的话），
+		// 但重连与回放要能看到当时推了什么。
+		if text := thought.String(); text != "" {
+			payload := thinkingPayload(round, text)
+			ev, err := domain.NewEvent(domain.EventAssistantThinking, task.SessionID, task.ID, payload)
+			if err != nil {
+				return llm.Message{}, domain.TokenUsage{}, err
+			}
+			if err := a.record(ctx, task, domain.Transition{Events: []domain.Event{ev}}); err != nil {
+				return llm.Message{}, domain.TokenUsage{}, err
+			}
 		}
 
 		blocks := make([]llm.Block, 0, 1+len(acc.order))
@@ -588,6 +609,35 @@ func (a *Agent) publishDelta(ctx context.Context, task domain.Task, text string)
 	if err := a.opts.Recorder.Delta(ctx, ev); err != nil {
 		a.opts.Logger.Debug("投递增量失败", "task", task.ID, "err", err)
 	}
+}
+
+// publishThinkingDelta 投递思考增量。与正文增量一样，投不出去不影响正确性。
+func (a *Agent) publishThinkingDelta(ctx context.Context, task domain.Task, text string) {
+	ev, err := domain.NewEvent(domain.EventAssistantThinkingDelta, task.SessionID, task.ID,
+		domain.AssistantThinkingDeltaPayload{Text: text})
+	if err != nil {
+		return
+	}
+	if err := a.opts.Recorder.Delta(ctx, ev); err != nil {
+		a.opts.Logger.Debug("投递思考增量失败", "task", task.ID, "err", err)
+	}
+}
+
+// thinkingPayload 按 rune 边界截断过长的思考内容。
+func thinkingPayload(round int, text string) domain.AssistantThinkingPayload {
+	payload := domain.AssistantThinkingPayload{Round: round, Text: text, Chars: len([]rune(text))}
+	if len(text) <= maxThinkingBytes {
+		return payload
+	}
+	runes := []rune(text)
+	// 按字节上限估一个 rune 下标，再回退到合法边界：直接用字节切会切出半个字。
+	keep := maxThinkingBytes
+	if keep > len(runes) {
+		keep = len(runes)
+	}
+	payload.Text = string(runes[:keep]) + "…（思考内容过长，已截断）"
+	payload.Truncated = true
+	return payload
 }
 
 func (a *Agent) system() (prompt.Result, error) {

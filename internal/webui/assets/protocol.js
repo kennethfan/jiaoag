@@ -59,6 +59,8 @@ export const E = {
   roundStarted: 'round.started',
   assistantStart: 'assistant.start',
   assistantDelta: 'assistant.delta',
+  assistantThinkingDelta: 'assistant.thinking.delta',
+  assistantThinking: 'assistant.thinking',
   assistantMessage: 'assistant.message',
   toolRequested: 'tool.requested',
   toolPrepared: 'tool.prepared',

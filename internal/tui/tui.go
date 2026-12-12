@@ -144,7 +144,13 @@ type Model struct {
 
 	dialog []string
 	stream string
-	input  string
+	// thought 是当前轮的思考内容（assistant.thinking）。它只用于展示，
+	// 不回填给模型；thoughtFinal 表示这一轮正文已经开始、可以折叠。
+	thought      string
+	thoughtRound int
+	thoughtFinal bool
+	thoughtOpen  bool
+	input        string
 	// history 是输入行 ↑/↓ 翻阅的本机历史（只在内存里，见 history.go）。
 	history  historyState
 	maxLines int
@@ -652,6 +658,13 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	// ctrl+f 切全屏：全屏时状态栏才真正钉在终端底行，代价是退出后没有
 	// scrollback。属于显示偏好，任何面板打开时都可以切。
+	if key == "ctrl+t" {
+		// 思考内容默认折叠：它是解释「为什么这么做」的旁注，不是回答本身。
+		if m.thought != "" {
+			m.thoughtOpen = !m.thoughtOpen
+		}
+		return m, nil
+	}
 	if key == "ctrl+f" {
 		m.fullscreen = !m.fullscreen
 		if !m.fullscreen {
@@ -1280,6 +1293,25 @@ func (m *Model) handleEnvelope(env protocol.Envelope) tea.Cmd {
 	return nil
 }
 
+// flushThought 把当前思考折成对话里的一行摘要并清空缓冲区。
+//
+// 全文仍然在事件日志里（assistant.thinking）；这里只保留「有过一段思考、
+// 多少字」，避免多轮推理把对话撑满。
+func (m *Model) flushThought() {
+	if m.thought == "" {
+		return
+	}
+	round := ""
+	if m.thoughtRound > 0 {
+		round = fmt.Sprintf(" #%d", m.thoughtRound)
+	}
+	m.appendLine(fmt.Sprintf("⋯ 思考%s（%d 字）", round, len([]rune(m.thought))))
+	m.thought = ""
+	m.thoughtRound = 0
+	m.thoughtFinal = false
+	m.thoughtOpen = false
+}
+
 func (m *Model) handleEvent(env protocol.Envelope) tea.Cmd {
 	// 后台标签的事件只更新徽标：它们与当前会话的对话区无关，混进对话框
 	// 会让人以为两条会话的上下文是连着的。
@@ -1290,8 +1322,20 @@ func (m *Model) handleEvent(env protocol.Envelope) tea.Cmd {
 	if err := env.Decode(&p); err != nil {
 		return nil
 	}
+	if env.Seq == 0 && p.Kind == string(domain.EventAssistantThinkingDelta) {
+		// 思考增量只走临时帧：拼在当前轮的思考块里。
+		var delta domain.AssistantThinkingDeltaPayload
+		if err := json.Unmarshal(p.Payload, &delta); err == nil {
+			m.thought += delta.Text
+		}
+		return nil
+	}
 	if env.Seq == 0 && p.Kind == string(domain.EventAssistantDelta) {
-		// 临时帧：只拼到当前流式段落，不进历史。
+		// 临时帧：只拼到当前流式段落，不进历史。正文一开始，思考就该收起来，
+		// 否则一千字的推理会把正在生成的回答顶出屏幕。
+		if m.thought != "" {
+			m.thoughtFinal = true
+		}
 		var delta domain.AssistantDeltaPayload
 		if err := json.Unmarshal(p.Payload, &delta); err == nil {
 			m.stream += delta.Text
@@ -1388,9 +1432,19 @@ func (m *Model) handleEvent(env protocol.Envelope) tea.Cmd {
 			}
 		}
 		m.appendLine(describeEvent(p.Kind, p.Payload))
+	case string(domain.EventAssistantThinking):
+		var t domain.AssistantThinkingPayload
+		if err := json.Unmarshal(p.Payload, &t); err == nil {
+			// 上一次思考还留在界面上：先折成一行摘要，避免多轮推理堆在一起。
+			m.flushThought()
+			m.thought = t.Text
+			m.thoughtRound = t.Round
+			m.thoughtFinal = true
+		}
 	case string(domain.EventAssistantStart):
-		// 上下文超限重试会重新开始一轮流式，先把上一段半截文本清掉。
+		// 上下文超限重试会重新开始一轮流式，先把上一段半截文本与思考清掉。
 		m.stream = ""
+		m.flushThought()
 		var start domain.AssistantStartPayload
 		if err := json.Unmarshal(p.Payload, &start); err == nil {
 			if start.ContextTokens > 0 {
@@ -1599,6 +1653,21 @@ func (m *Model) View() tea.View {
 		// 一条历史里可能夹着换行（工具输出、面板摘要）。先拆开，否则下面
 		// 按「条目数」算高度会低估实际占用的行数，底部区就被推出屏幕。
 		appendContent(m.styler.stylizeLine(line))
+	}
+	// 思考内容：流式期间全文可见，正文一开始就折成一行；ctrl+t 可以再展开。
+	if m.thought != "" {
+		if m.thoughtFinal && !m.thoughtOpen {
+			appendContent(m.styler.paint(styleMuted,
+				fmt.Sprintf("⋯ 思考（%d 字，ctrl+t 展开）", len([]rune(m.thought)))))
+		} else {
+			for i, part := range strings.Split(m.thought, "\n") {
+				if i == 0 {
+					appendContent(m.styler.paint(styleMuted, "⋯ "+part))
+				} else {
+					appendContent(m.styler.paint(styleMuted, "  "+part))
+				}
+			}
+		}
 	}
 	if m.stream != "" {
 		// 流式文本里带换行是常态：按行拆开，首行带角色前缀，续行缩进两格。
@@ -2141,6 +2210,7 @@ func (m *Model) helpRows() [][2]string {
 		{"ctrl+n / ctrl+p", "在会话标签之间循环"},
 		{"ctrl+w", "关掉当前会话标签（至少保留一个）"},
 		{"ctrl+r", "重连"},
+		{"ctrl+t", "展开/折叠模型的思考内容"},
 		{"ctrl+f", "切换全屏 / 内联（默认全屏，状态栏钉底）"},
 		{"pgup/pgdn", "全屏下翻页"},
 		{"ctrl+u/d", "全屏下半页翻"},
@@ -2295,6 +2365,7 @@ func tailDisplay(s string, width int) string {
 // 全量重放前先清空：历史、流式文本残余、待审批面板都从事件与快照重建。
 func (m *Model) resetView() {
 	m.taskID, m.taskStatus, m.stream = "", "", ""
+	m.thought, m.thoughtRound, m.thoughtFinal, m.thoughtOpen = "", 0, false, false
 	m.lastSeq = 0
 	m.runTaskID = ""
 	m.queue = nil

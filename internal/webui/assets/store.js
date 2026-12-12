@@ -18,6 +18,9 @@ export const state = {
 
   messages: [], // 当前会话的对话项，见 push()
   stream: '',
+  // thought 是当前轮的思考内容（assistant.thinking）：只展示，不回填给模型。
+  thought: '',
+  thoughtRound: 0,
   taskId: '',
   runTaskId: '',
   taskStatus: '',
@@ -104,6 +107,8 @@ export function removeTab(id) {
 export function resetView() {
   state.messages = [];
   state.stream = '';
+  state.thought = '';
+  state.thoughtRound = 0;
   state.taskId = '';
   state.runTaskId = '';
   state.taskStatus = '';
@@ -115,6 +120,14 @@ export function resetView() {
   state.approval = null;
   state.lastSeq = 0;
   state.unread = 0;
+}
+
+// flushThought 把正在流式显示的思考折成一条可展开条目。
+function flushThought() {
+  if (!state.thought) return;
+  push({ kind: 'thinking', text: state.thought, round: state.thoughtRound });
+  state.thought = '';
+  state.thoughtRound = 0;
 }
 
 export function push(item) {
@@ -154,6 +167,11 @@ export function applyEvent(env) {
   const body = p.payload || {};
 
   // 流式增量是临时帧（seq=0），只拼到当前段落。
+  if (env.seq === 0 && kind === E.assistantThinkingDelta) {
+    state.thought += body.text || '';
+    state.thoughtRound = state.round || 0;
+    return;
+  }
   if (env.seq === 0 && kind === E.assistantDelta) {
     state.stream += body.text || '';
     return;
@@ -197,8 +215,14 @@ export function applyEvent(env) {
       syncCurrentTab();
       break;
     }
+    case E.assistantThinking:
+      // 落库的思考代表这一轮想完了：折成一条可展开的条目。
+      if (state.thought) flushThought();
+      if (body.text) push({ kind: 'thinking', text: body.text, round: body.round || 0 });
+      break;
     case E.assistantStart:
       state.stream = '';
+      flushThought();
       if (body.context_tokens > 0) state.ctxTokens = body.context_tokens;
       if (body.context_budget > 0) state.ctxBudget = body.context_budget;
       if (body.model) {

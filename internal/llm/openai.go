@@ -103,8 +103,12 @@ type oaError struct {
 type oaStreamChunk struct {
 	Choices []struct {
 		Delta struct {
-			Content   string            `json:"content"`
-			ToolCalls []oaToolCallDelta `json:"tool_calls"`
+			Content string `json:"content"`
+			// 思考内容有两套常见字段名：DeepSeek/vLLM 用 reasoning_content，
+			// OpenRouter 用 reasoning。两者都收，谁有就用谁。
+			ReasoningContent string            `json:"reasoning_content"`
+			Reasoning        string            `json:"reasoning"`
+			ToolCalls        []oaToolCallDelta `json:"tool_calls"`
 		} `json:"delta"`
 		FinishReason string `json:"finish_reason"`
 	} `json:"choices"`
@@ -313,6 +317,15 @@ func (a *openaiAdapter) ChatStream(ctx context.Context, req Request, fn func(Chu
 			usage = &Usage{PromptTokens: chunk.Usage.PromptTokens, CompletionTokens: chunk.Usage.CompletionTokens}
 		}
 		for _, choice := range chunk.Choices {
+			if think := choice.Delta.ReasoningContent; think != "" {
+				if err := fn(Chunk{ThinkingDelta: think}); err != nil {
+					return err
+				}
+			} else if think := choice.Delta.Reasoning; think != "" {
+				if err := fn(Chunk{ThinkingDelta: think}); err != nil {
+					return err
+				}
+			}
 			if choice.Delta.Content != "" {
 				if err := fn(Chunk{TextDelta: choice.Delta.Content}); err != nil {
 					return err

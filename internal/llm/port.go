@@ -116,7 +116,11 @@ type ToolCallDelta struct {
 
 // Chunk 是流式增量。Done 在正常结束时恰好出现一次，并携带最终 usage。
 type Chunk struct {
-	TextDelta     string
+	TextDelta string
+	// ThinkingDelta 是模型的思考/推理增量。两家字段名不同，这里归一：
+	// OpenAI 兼容侧读 reasoning_content 或 reasoning，Anthropic 读 thinking 块。
+	// 它只用于展示，不能回填进对话历史（回填会被模型当成自己说过的话）。
+	ThinkingDelta string
 	ToolCallDelta *ToolCallDelta
 	Usage         *Usage
 	StopReason    StopReason

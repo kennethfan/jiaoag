@@ -34,15 +34,19 @@ const (
 	EventRoundStarted EventKind = "round.started"
 
 	// 流式增量（assistant.delta）不落库，只持久化边界事件。
-	EventAssistantDelta    EventKind = "assistant.delta"
-	EventAssistantStart    EventKind = "assistant.start"
-	EventAssistantMessage  EventKind = "assistant.message"
-	EventToolRequested     EventKind = "tool.requested"
-	EventToolPrepared      EventKind = "tool.prepared"
-	EventApprovalRequested EventKind = "approval.requested"
-	EventApprovalResolved  EventKind = "approval.resolved"
-	EventProposalCreated   EventKind = "proposal.created"
-	EventProposalApplied   EventKind = "proposal.applied"
+	EventAssistantDelta EventKind = "assistant.delta"
+	// 思考内容：delta 只走临时帧（Seq=0），全文另存一条 assistant.thinking
+	// 事件，保证重连与回放能看到当时想了什么。它不参与上下文重建。
+	EventAssistantThinkingDelta EventKind = "assistant.thinking.delta"
+	EventAssistantThinking      EventKind = "assistant.thinking"
+	EventAssistantStart         EventKind = "assistant.start"
+	EventAssistantMessage       EventKind = "assistant.message"
+	EventToolRequested          EventKind = "tool.requested"
+	EventToolPrepared           EventKind = "tool.prepared"
+	EventApprovalRequested      EventKind = "approval.requested"
+	EventApprovalResolved       EventKind = "approval.resolved"
+	EventProposalCreated        EventKind = "proposal.created"
+	EventProposalApplied        EventKind = "proposal.applied"
 	// EventProposalRejected 覆盖「提案没落盘」的全部结局：被拒、失效、写失败。
 	// 结局写在载荷的 status 里而不是拆成三种事件类型：它们对回放消费者的
 	// 含义是同一个——这次写入没有发生。
@@ -190,6 +194,22 @@ type AssistantStartPayload struct {
 // 不写事件日志（ADR-0005）：客户端按到达顺序渲染，重连后以完整消息为准。
 type AssistantDeltaPayload struct {
 	Text string `json:"text"`
+}
+
+// AssistantThinkingDeltaPayload 是思考内容的流式增量，只出现在临时帧里。
+type AssistantThinkingDeltaPayload struct {
+	Text string `json:"text"`
+}
+
+// AssistantThinkingPayload 是一轮思考的全文。
+//
+// 超长会截断（Truncated）：思考是给人看的，不是给模型回填的，没必要为了
+// 完整保留把事件日志撑大。
+type AssistantThinkingPayload struct {
+	Round     int    `json:"round"`
+	Text      string `json:"text"`
+	Chars     int    `json:"chars,omitempty"`
+	Truncated bool   `json:"truncated,omitempty"`
 }
 
 type AssistantMessagePayload struct {

@@ -125,16 +125,18 @@ type anthStreamEvent struct {
 	} `json:"message"`
 
 	ContentBlock *struct {
-		Type  string          `json:"type"`
-		Text  string          `json:"text"`
-		ID    string          `json:"id"`
-		Name  string          `json:"name"`
-		Input json.RawMessage `json:"input"`
+		Type     string          `json:"type"`
+		Text     string          `json:"text"`
+		Thinking string          `json:"thinking"`
+		ID       string          `json:"id"`
+		Name     string          `json:"name"`
+		Input    json.RawMessage `json:"input"`
 	} `json:"content_block"`
 
 	Delta *struct {
 		Type        string `json:"type"`
 		Text        string `json:"text"`
+		Thinking    string `json:"thinking"`
 		PartialJSON string `json:"partial_json"`
 		StopReason  string `json:"stop_reason"`
 	} `json:"delta"`
@@ -373,6 +375,11 @@ func (a *anthropicAdapter) ChatStream(ctx context.Context, req Request, fn func(
 				if ev.ContentBlock.Text != "" {
 					return fn(Chunk{TextDelta: ev.ContentBlock.Text})
 				}
+			case "thinking":
+				// redacted_thinking 没有明文可展示，直接跳过。
+				if ev.ContentBlock.Thinking != "" {
+					return fn(Chunk{ThinkingDelta: ev.ContentBlock.Thinking})
+				}
 			case "tool_use":
 				ord := nextOrd
 				ordinals[ev.Index] = ord
@@ -391,6 +398,10 @@ func (a *anthropicAdapter) ChatStream(ctx context.Context, req Request, fn func(
 			case "text_delta":
 				if ev.Delta.Text != "" {
 					return fn(Chunk{TextDelta: ev.Delta.Text})
+				}
+			case "thinking_delta":
+				if ev.Delta.Thinking != "" {
+					return fn(Chunk{ThinkingDelta: ev.Delta.Thinking})
 				}
 			case "input_json_delta":
 				ord, ok := ordinals[ev.Index]
