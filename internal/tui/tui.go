@@ -96,6 +96,9 @@ type Model struct {
 	mcpPanel *mcpPanelView
 	// procsPanel 非空表示 /ps 的后台进程面板打开。
 	procsPanel *procsPanelView
+	// folds 记住命令输出被折叠的尾部：点折叠行可以就地展开/收起。
+	// 按文本定位而不是记行号——对话随时会被插入、裁头，行号不成立。
+	folds []*outputFold
 	// allowancePanel 非空表示 /allow 的本会话放行面板打开。
 	allowancePanel *allowancePanelView
 	// sessionsPanel 非空表示 /sessions 的会话管理面板打开。
@@ -1573,9 +1576,7 @@ func (m *Model) handleEvent(env protocol.Envelope) tea.Cmd {
 			m.setActivity("等待模型响应")
 			// 技能正文是给模型的操作手册，逐行铺在对话里只会淹没上下文。
 			if !(t.Tool == "skill" && !t.IsError) {
-				for _, extra := range outputPreview(t) {
-					m.appendLine(extra)
-				}
+				m.appendOutputPreview(t)
 			}
 		}
 	case string(domain.EventApprovalRequested):
@@ -2854,27 +2855,141 @@ func wrapOne(s string, width int) string {
 //
 // 摘要行只有退出码与耗时；「超时被终止」和编译/测试的失败诊断都只写在正文里。
 // 不预览正文时，用户看到的就是一句「出错 · 退出码 1」，等于什么都没说。
-func outputPreview(t domain.ToolResultPayload) []string {
-	// 只有命令类工具会带退出码：读、搜类工具的输出不值得占对话区。
-	if t.ExitCode == nil || strings.TrimSpace(t.Output) == "" {
-		return nil
-	}
-	raw := strings.Split(strings.TrimRight(t.Output, "\n"), "\n")
-	width := panelWidth - len([]rune(outputIndent))
+// outputFold 是一条被折叠的命令输出：折叠后的那一行文字，以及展开时要
+// 插回对话区的行。
+type outputFold struct {
+	collapsed string
+	expanded  string
+	lines     []string
+}
 
-	var out []string
-	for i, line := range raw {
+// maxExpandedLines 限制一次展开插回多少行。全文本来就在输出日志里，界面上
+// 展开是为了当场看清，不是替代日志查看器。
+const maxExpandedLines = 200
+
+// appendOutputPreview 把命令输出写进对话区。
+//
+// 超过 maxOutputPreviewLines 时只留前几行，后面折成一行可点击的提示：鼠标
+// 点它就地展开，再点收起。折起来的内容保存在 m.folds，不进事件日志——它只是
+// 这一帧的显示状态，回放时会由同一条 tool.result 重新生成。
+func (m *Model) appendOutputPreview(t domain.ToolResultPayload) {
+	if t.ExitCode == nil || strings.TrimSpace(t.Output) == "" {
+		return
+	}
+	width := panelWidth - len([]rune(outputIndent))
+	raw := strings.Split(strings.TrimRight(t.Output, "\n"), "\n")
+
+	var shown, rest []string
+	for _, line := range raw {
 		chunks := wrapText(line, width)
-		if len(out)+len(chunks) > maxOutputPreviewLines {
-			rest := len(raw) - i
-			out = append(out, fmt.Sprintf("  │ …（还有 %d 行%s）", rest, outputTailHint(t)))
-			return out
-		}
 		for _, chunk := range chunks {
-			out = append(out, outputIndent+chunk)
+			if len(shown) < maxOutputPreviewLines {
+				shown = append(shown, outputIndent+chunk)
+				continue
+			}
+			rest = append(rest, outputIndent+chunk)
 		}
 	}
-	return out
+	for _, line := range shown {
+		m.appendLine(line)
+	}
+	if len(rest) == 0 {
+		return
+	}
+	total := len(rest)
+	if len(rest) > maxExpandedLines {
+		rest = append(rest[:maxExpandedLines:maxExpandedLines],
+			outputIndent+fmt.Sprintf("…（其余 %d 行见输出日志）", total-maxExpandedLines))
+	}
+	hint := outputTailHint(t)
+	fold := &outputFold{
+		collapsed: outputIndent + fmt.Sprintf("…（还有 %d 行，点击展开%s）", total, hint),
+		expanded:  outputIndent + fmt.Sprintf("…（已展开 %d 行，点击收起）", total),
+		lines:     rest,
+	}
+	m.folds = append(m.folds, fold)
+	m.appendLine(fold.collapsed)
+}
+
+// toggleFoldAt 在点中折叠行时展开/收起它。返回 false 表示这一行不是折叠行。
+func (m *Model) toggleFoldAt(dialogIndex int) bool {
+	if dialogIndex < 0 || dialogIndex >= len(m.dialog) {
+		return false
+	}
+	line := m.dialog[dialogIndex]
+	for _, f := range m.folds {
+		if line == f.collapsed {
+			m.expandFold(dialogIndex, f)
+			return true
+		}
+		if line == f.expanded {
+			m.collapseFold(dialogIndex, f)
+			return true
+		}
+	}
+	return false
+}
+
+func (m *Model) expandFold(index int, f *outputFold) {
+	insert := make([]string, 0, len(m.dialog)+len(f.lines))
+	insert = append(insert, m.dialog[:index+1]...)
+	insert = append(insert, f.lines...)
+	insert = append(insert, m.dialog[index+1:]...)
+	m.dialog = insert
+	m.dialog[index] = f.expanded
+	m.trimDialog()
+}
+
+func (m *Model) collapseFold(index int, f *outputFold) {
+	end := index + 1 + len(f.lines)
+	if end > len(m.dialog) {
+		end = len(m.dialog)
+	}
+	kept := make([]string, 0, len(m.dialog))
+	kept = append(kept, m.dialog[:index]...)
+	kept = append(kept, m.dialog[end:]...)
+	m.dialog = kept
+	if index < len(m.dialog) {
+		m.dialog[index] = f.collapsed
+	} else {
+		m.dialog = append(m.dialog, f.collapsed)
+	}
+}
+
+// trimDialog 把对话裁回 maxLines，与 appendLine 的裁头规则一致。
+func (m *Model) trimDialog() {
+	if len(m.dialog) <= m.maxLines {
+		return
+	}
+	drop := len(m.dialog) - m.maxLines
+	m.dialog = append([]string(nil), m.dialog[drop:]...)
+}
+
+// dialogIndexAt 把内容区的视觉行号换算成对话条目下标。
+//
+// 内容区先铺对话、再铺思考与流式文本：落在后两者上的点击一律返回 -1。
+func (m *Model) dialogIndexAt(abs int) int {
+	if abs < 0 {
+		return -1
+	}
+	width := m.width
+	if width <= 0 {
+		width = 100
+	}
+	row := 0
+	for i, line := range m.dialog {
+		for _, seg := range strings.Split(line, "\n") {
+			n := len(wrapStyled(seg, width))
+			if n == 0 {
+				n = 1
+			}
+			if abs < row+n {
+				return i
+			}
+			row += n
+		}
+	}
+	return -1
 }
 
 func outputTailHint(t domain.ToolResultPayload) string {

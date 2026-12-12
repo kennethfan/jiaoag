@@ -163,7 +163,7 @@ input.wide { width: 100%; }
 .line.result.ok { color: var(--ok); }
 .line.result.err { color: var(--err); }
 .line.result.muted { color: var(--muted); }
-.line.result pre { margin: 4px 0 0; padding: 8px; background: var(--bg-card); border: 1px solid var(--line); border-radius: 6px; max-height: 320px; overflow: auto; white-space: pre-wrap; }
+.line.result pre { margin: 4px 0 0; padding: 8px; background: var(--bg-card); border: 1px solid var(--line); border-radius: 6px; overflow-x: auto; white-space: pre-wrap; }
 .line.result summary { cursor: pointer; color: var(--muted); }
 .line.status { font-family: var(--mono); font-size: 12px; }
 .line.note { color: var(--muted); }
