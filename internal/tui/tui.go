@@ -1463,6 +1463,7 @@ func (m *Model) handleEvent(env protocol.Envelope) tea.Cmd {
 		if err := json.Unmarshal(p.Payload, &q); err == nil {
 			m.enqueueQueued(domain.TaskID(p.TaskID), strings.TrimSpace(q.Prompt), time.Now())
 			if prompt := strings.TrimSpace(q.Prompt); prompt != "" {
+				m.separateBlock()
 				m.appendLine("› " + prompt)
 			}
 			if len(q.Skills) > 0 {
@@ -1548,6 +1549,7 @@ func (m *Model) handleEvent(env protocol.Envelope) tea.Cmd {
 			// 轮次分隔：第二轮机起才画，第一轮前面就是用户那句 prompt。
 			// 多轮工具循环没有分隔时，历史看起来是一整块。
 			if r.Round > 1 {
+				m.separateBlock()
 				m.appendLine(fmt.Sprintf("── 第 %d 轮 ──", r.Round))
 			}
 			m.round = r.Round
@@ -1563,6 +1565,7 @@ func (m *Model) handleEvent(env protocol.Envelope) tea.Cmd {
 		if err := json.Unmarshal(p.Payload, &a); err == nil {
 			m.stream = ""
 			if a.Text != "" {
+				m.separateBlock()
 				m.appendLine("jiaoag: " + a.Text)
 			}
 			for _, call := range a.ToolCalls {
@@ -3035,6 +3038,25 @@ func (m *Model) busy() bool {
 		return true
 	}
 	return false
+}
+
+// separateBlock 在开始新的一段（用户提问 / 模型回复 / 新一轮）之前空一行。
+//
+// 工具调用与结果已经合并成单行（见 activity.go），连续几轮下来对话会挤成一
+// 整块，很难看出「上一段结论到哪儿结束、下一段从哪儿开始」。空行是最省地
+// 的边界：不占横向宽度，也不需要额外的颜色或符号。
+//
+// 末尾已经是空行或刚画过轮次分隔线时不再插入——分隔线本身就是边界，紧跟
+// 一行空行反而把「第 N 轮」和它下面的回复拆开。
+func (m *Model) separateBlock() {
+	if len(m.dialog) == 0 {
+		return
+	}
+	last := m.dialog[len(m.dialog)-1]
+	if last == "" || strings.HasPrefix(last, "── ") {
+		return
+	}
+	m.appendLine("")
 }
 
 func (m *Model) appendLine(line string) {
