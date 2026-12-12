@@ -150,7 +150,16 @@ type Model struct {
 	thoughtRound int
 	thoughtFinal bool
 	thoughtOpen  bool
-	input        string
+	// toolPending 记着每个工具调用那一行在对话里的位置与原文：结果回来时
+	// 改写这一行（「⚙ 调用 · ✔ 12 ms」），而不是再补一行「↳ …」。
+	toolPending map[string]*pendingTool
+	// activity/activityAt 是「此刻在干什么」与它开始的时刻。状态栏据此显示
+	// 已耗时——分得清「模型在思考」和「进程卡死了」。
+	activity   string
+	activityAt time.Time
+	// ticking 表示耗时刷新计时器已经在跑，避免每次事件都再起一个。
+	ticking bool
+	input   string
 	// history 是输入行 ↑/↓ 翻阅的本机历史（只在内存里，见 history.go）。
 	history  historyState
 	maxLines int
@@ -574,12 +583,28 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case envelopeMsg:
 		next := m.handleEnvelope(msg.env)
+		cmds := make([]tea.Cmd, 0, 3)
+		if next != nil {
+			cmds = append(cmds, next)
+		}
 		// 断线可能已经处理过：迟到的事件帧仍要渲染，但不能再拿 nil 连接
 		// 续读下一帧。
-		if m.conn == nil {
-			return m, next
+		if m.conn != nil {
+			cmds = append(cmds, waitForEnvelope(m.conn))
 		}
-		return m, tea.Batch(next, waitForEnvelope(m.conn))
+		// 任务在跑时让状态栏的耗时每秒走一格。
+		if m.activity != "" && !m.ticking {
+			m.ticking = true
+			cmds = append(cmds, tickCmd())
+		}
+		return m, tea.Batch(cmds...)
+
+	case tickMsg:
+		if m.activity == "" {
+			m.ticking = false
+			return m, nil
+		}
+		return m, tickCmd()
 
 	case localMsg:
 		return m.handleLocalCommand(msg.ev)
@@ -1309,6 +1334,8 @@ func (m *Model) flushThought() {
 	m.thought = ""
 	m.thoughtRound = 0
 	m.thoughtFinal = false
+	m.toolPending = nil
+	m.clearActivity()
 	m.thoughtOpen = false
 }
 
@@ -1338,6 +1365,9 @@ func (m *Model) handleEvent(env protocol.Envelope) tea.Cmd {
 		}
 		var delta domain.AssistantDeltaPayload
 		if err := json.Unmarshal(p.Payload, &delta); err == nil {
+			if m.stream == "" {
+				m.setActivity("正在输出")
+			}
 			m.stream += delta.Text
 		}
 		return nil
@@ -1407,6 +1437,11 @@ func (m *Model) handleEvent(env protocol.Envelope) tea.Cmd {
 					m.removeQueued(domain.TaskID(tid))
 				}
 				m.taskStatus = string(s.To)
+				if s.To == domain.TaskWaitingApproval {
+					m.setActivity("等待审批")
+				} else {
+					m.setActivity("等待模型响应")
+				}
 				m.syncCurrentTab()
 			case domain.TaskCompleted, domain.TaskFailed, domain.TaskCanceled:
 				if tid != "" {
@@ -1422,6 +1457,7 @@ func (m *Model) handleEvent(env protocol.Envelope) tea.Cmd {
 					// 终态也要回写标签：不然标签上的「●」会一直挂着，
 					// 看上去像后台还在跑（状态栏已经显示已完成，两边对不上）。
 					m.syncCurrentTab()
+					m.clearActivity()
 				}
 			}
 			if s.To == domain.TaskFailed && s.Error != "" {
@@ -1464,7 +1500,13 @@ func (m *Model) handleEvent(env protocol.Envelope) tea.Cmd {
 	case string(domain.EventRoundStarted):
 		var r domain.RoundStartedPayload
 		if err := json.Unmarshal(p.Payload, &r); err == nil {
+			// 轮次分隔：第二轮机起才画，第一轮前面就是用户那句 prompt。
+			// 多轮工具循环没有分隔时，历史看起来是一整块。
+			if r.Round > 1 {
+				m.appendLine(fmt.Sprintf("── 第 %d 轮 ──", r.Round))
+			}
 			m.round = r.Round
+			m.setActivity("等待模型响应")
 		}
 	case string(domain.EventContextCompacted):
 		var c domain.ContextCompactedPayload
@@ -1479,40 +1521,16 @@ func (m *Model) handleEvent(env protocol.Envelope) tea.Cmd {
 				m.appendLine("jiaoag: " + a.Text)
 			}
 			for _, call := range a.ToolCalls {
-				m.appendLine(fmt.Sprintf("  ⚙ %s %s", call.Name, compact(string(call.Args))))
+				m.startToolCall(call.ID, call.Name, call.Args)
 			}
 		}
 	case string(domain.EventToolResult):
 		var t domain.ToolResultPayload
 		if err := json.Unmarshal(p.Payload, &t); err == nil {
-			// status 取自工具调用的终态：拒绝、取消、失败是三种结局，
-			// 拒绝不是「出错」。旧日志只有 ok/error，仍以 IsError 兜底。
-			status := "完成"
-			switch {
-			case t.Status == string(domain.ToolDenied):
-				status = "已拒绝"
-			case t.Status == string(domain.ToolCanceled):
-				status = "已取消"
-			case t.IsError:
-				status = "出错"
-			}
-			line := fmt.Sprintf("  ↳ %s %s（%d ms）", t.Tool, status, t.DurationMS)
-			if t.ExitCode != nil {
-				line += fmt.Sprintf(" · 退出码 %d", *t.ExitCode)
-			}
-			if t.Truncated {
-				line += " · 输出已截断"
-			}
-			if t.OutputPath != "" {
-				line += " · 全文已落盘"
-			}
-			skillLoaded := t.Tool == "skill" && !t.IsError
-			if skillLoaded {
-				line += " · 技能正文已载入"
-			}
-			m.appendLine(line)
+			m.finishToolCall(t)
+			m.setActivity("等待模型响应")
 			// 技能正文是给模型的操作手册，逐行铺在对话里只会淹没上下文。
-			if !skillLoaded {
+			if !(t.Tool == "skill" && !t.IsError) {
 				for _, extra := range outputPreview(t) {
 					m.appendLine(extra)
 				}
@@ -1521,6 +1539,7 @@ func (m *Model) handleEvent(env protocol.Envelope) tea.Cmd {
 	case string(domain.EventApprovalRequested):
 		var a domain.ApprovalRequestedPayload
 		if err := json.Unmarshal(p.Payload, &a); err == nil {
+			m.setActivity("等待审批")
 			m.showApprovalRequest(a, true)
 		}
 	case string(domain.EventApprovalResolved):
@@ -1530,6 +1549,7 @@ func (m *Model) handleEvent(env protocol.Envelope) tea.Cmd {
 				m.approval = nil
 			}
 			m.appendLine("— 审批 " + decisionLabel(a.Decision))
+			m.setActivity("等待模型响应")
 		}
 	case string(domain.EventProposalApplied):
 		var p2 domain.ProposalAppliedPayload
@@ -1950,6 +1970,12 @@ func (m *Model) renderStatusBar(width int, withHints bool) string {
 		left = append(left, segment{s.paint(styleStrong, "⌂ "+dir), 1})
 	}
 	left = append(left, segment{m.statusChip(), 0})
+	if m.activity != "" {
+		// 「⏱ 12s 执行 read_file」：卡住时这一格会一直涨，一眼看出来。
+		text := fmt.Sprintf("⏱ %s %s", elapsedLabel(time.Since(m.activityAt)), m.activity)
+		// 当前动作比任务号重要：窄屏先丢 id，也要留住「正在干什么」。
+		left = append(left, segment{s.paint(styleAccent, text), 2})
+	}
 	if m.notice != "" {
 		kind := styleOK
 		if m.noticeErr {
@@ -1960,10 +1986,11 @@ func (m *Model) renderStatusBar(width int, withHints bool) string {
 		left = append(left, segment{s.paint(kind, m.notice), 5})
 	}
 	if m.taskID != "" {
-		left = append(left, segment{s.paint(styleMuted, shortID(m.taskID)), 3})
+		left = append(left, segment{s.paint(styleMuted, shortID(m.taskID)), 4})
 	}
+	// 轮次在对话里已有分隔线，状态栏这一格是最先让位的一批。
 	if m.round > 0 {
-		left = append(left, segment{s.paint(styleMuted, fmt.Sprintf("第 %d 轮", m.round)), 4})
+		left = append(left, segment{s.paint(styleMuted, fmt.Sprintf("第 %d 轮", m.round)), 5})
 	}
 	if n := len(m.queue); n > 0 {
 		left = append(left, segment{s.paint(styleWarn, fmt.Sprintf("排队 %d", n)), 2})
@@ -2846,7 +2873,14 @@ func (m *Model) appendLine(line string) {
 	}
 	m.dialog = append(m.dialog, line)
 	if len(m.dialog) > m.maxLines {
-		m.dialog = m.dialog[len(m.dialog)-m.maxLines:]
+		drop := len(m.dialog) - m.maxLines
+		m.dialog = m.dialog[drop:]
+		// 待合并的工具行跟着前移；已经被裁掉的就忘掉，结果回来时另起一行。
+		for id, p := range m.toolPending {
+			if p.index -= drop; p.index < 0 {
+				delete(m.toolPending, id)
+			}
+		}
 	}
 }
 

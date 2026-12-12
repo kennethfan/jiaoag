@@ -81,6 +81,9 @@ func (s styler) stylizeLine(line string) string {
 	trimmed := strings.TrimLeft(line, " ")
 	indent := line[:len(line)-len(trimmed)]
 	switch {
+	case strings.HasPrefix(trimmed, "── "):
+		// 轮次分隔线：只做视觉切分，不抢注意力。
+		return indent + s.paint(styleMuted, trimmed)
 	case strings.HasPrefix(trimmed, "› "):
 		return indent + s.paint(styleAccent, "› ") + s.paint(styleStrong, trimmed[2:])
 	case strings.HasPrefix(trimmed, "jiaoag: "):

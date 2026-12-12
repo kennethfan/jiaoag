@@ -104,7 +104,7 @@ func TestToolResultRendersDeniedAsDecision(t *testing.T) {
 	}))
 
 	joined := strings.Join(m.dialog, "\n")
-	if !strings.Contains(joined, "↳ run_command 已拒绝") {
+	if !strings.Contains(joined, "⚙ run_command · ⊘ 已拒绝") {
 		t.Fatalf("拒绝应显示为决定：%v", m.dialog)
 	}
 	if strings.Contains(joined, "出错") {
@@ -122,7 +122,7 @@ func TestToolResultRendersStatusLine(t *testing.T) {
 		DurationMS: 12,
 	}))
 
-	if !strings.Contains(strings.Join(m.dialog, "\n"), "↳ read_file 出错") {
+	if !strings.Contains(strings.Join(m.dialog, "\n"), "⚙ read_file · ✖ 出错（12 ms）") {
 		t.Fatalf("缺少工具行：%v", m.dialog)
 	}
 }
