@@ -70,10 +70,25 @@ func (t *writeFileTool) Spec() Spec {
 // 不做只读判断：附加根在 A2 之后可写（ADR-0037）。校验仍由各 Workspace 的
 // Resolve 完成——绝对路径与 .. 越界都在那里挡住。
 func resolveWriteTarget(ws *workspace.Workspace, roots *workspace.Roots, path string) (target *workspace.Workspace, rel, alias string, err error) {
-	if roots != nil {
-		return roots.Resolve(path)
+	// 绝对路径只要落在「工作区 / 附加根 / 临时目录」里就接受：工具层不该比
+	// 审批层更严——免审范围本来就已经包含临时目录，而路径越界拒绝会逼模型
+	// 改用 shell + heredoc，那反而每次都要审批。
+	return workspace.LocateWritable(ws, roots, path)
+}
+
+// writeDisplay 给出「展示路径」与「所属根的绝对路径」。
+//
+// 三层：附加根用 alias:rel；临时目录用绝对路径（没有别名可叫）；主根用
+// 相对路径。Base 只在第一层之外（即真实根不是主根）时才填，主根继续沿用
+// 现有的 Root="" 约定。
+func writeDisplay(primary, target *workspace.Workspace, alias, rel string) (display, base string) {
+	if alias != "" {
+		return displayPath(alias, rel), ""
 	}
-	return ws, path, "", nil
+	if target.Root() != primary.Root() {
+		return filepath.ToSlash(filepath.Join(target.Root(), rel)), target.Root()
+	}
+	return displayPath("", rel), ""
 }
 
 // displayPath 生成审批与审计里给人看的路径：附加根带 alias: 前缀。
@@ -101,6 +116,7 @@ func (t *writeFileTool) Prepare(ctx context.Context, call Call) (Prepared, error
 	if err != nil {
 		return Prepared{}, err
 	}
+	display, base := writeDisplay(t.ws, target, alias, rel)
 	abs, err := target.Resolve(rel)
 	if err != nil {
 		return Prepared{}, err
@@ -114,7 +130,7 @@ func (t *writeFileTool) Prepare(ctx context.Context, call Call) (Prepared, error
 		// 保留原文件的换行风格：把一个 CRLF 文件整体改成 LF 会污染整篇 diff。
 		newContent = patch.Normalize(newContent, patch.LineEndings(old))
 	}
-	change, err := buildChange(call.Name, displayPath(alias, rel), rel, alias, old, exists, newContent)
+	change, err := buildChange(call.Name, display, rel, alias, base, old, exists, newContent)
 	if err != nil {
 		return Prepared{}, err
 	}
@@ -175,6 +191,7 @@ func (t *editFileTool) Prepare(ctx context.Context, call Call) (Prepared, error)
 	if err != nil {
 		return Prepared{}, err
 	}
+	display, base := writeDisplay(t.ws, target, alias, rel)
 	abs, err := target.Resolve(rel)
 	if err != nil {
 		return Prepared{}, err
@@ -184,11 +201,11 @@ func (t *editFileTool) Prepare(ctx context.Context, call Call) (Prepared, error)
 		return Prepared{}, err
 	}
 	if !exists {
-		return Prepared{}, invalidArgs(call.Name, "文件 %s 不存在；新建文件请用 write_file", displayPath(alias, rel))
+		return Prepared{}, invalidArgs(call.Name, "文件 %s 不存在；新建文件请用 write_file", display)
 	}
 	if len(old) > maxEditBytes {
 		return Prepared{}, invalidArgs(call.Name,
-			"文件 %s 有 %d 字节，超过 edit_file 的 %d 字节上限；请用 write_file", displayPath(alias, rel), len(old), maxEditBytes)
+			"文件 %s 有 %d 字节，超过 edit_file 的 %d 字节上限；请用 write_file", display, len(old), maxEditBytes)
 	}
 
 	endings := patch.LineEndings(old)
@@ -200,12 +217,12 @@ func (t *editFileTool) Prepare(ctx context.Context, call Call) (Prepared, error)
 	hits := strings.Count(text, needle)
 	switch {
 	case hits == 0:
-		return Prepared{}, invalidArgs(call.Name, "在 %s 里没有找到 old_string；请先 read_file 确认原文", displayPath(alias, rel))
+		return Prepared{}, invalidArgs(call.Name, "在 %s 里没有找到 old_string；请先 read_file 确认原文", display)
 	case hits > 1 && !args.ReplaceAll:
 		// 唯一性检查是「改对地方」的唯一保障：多处命中时随便挑一处改，
 		// 用户很难从 diff 里看出改的是不是他要的那处。
 		return Prepared{}, invalidArgs(call.Name,
-			"old_string 在 %s 里出现了 %d 次；请给更长的上下文让它唯一，或设置 replace_all=true", displayPath(alias, rel), hits)
+			"old_string 在 %s 里出现了 %d 次；请给更长的上下文让它唯一，或设置 replace_all=true", display, hits)
 	}
 
 	limit := 1
@@ -215,7 +232,7 @@ func (t *editFileTool) Prepare(ctx context.Context, call Call) (Prepared, error)
 	updated := strings.Replace(text, needle, repl, limit)
 	newContent := patch.Normalize([]byte(updated), endings)
 
-	change, err := buildChange(call.Name, displayPath(alias, rel), rel, alias, old, exists, newContent)
+	change, err := buildChange(call.Name, display, rel, alias, base, old, exists, newContent)
 	if err != nil {
 		return Prepared{}, err
 	}
@@ -231,7 +248,7 @@ func (t *editFileTool) Execute(ctx context.Context, p Prepared) (Result, error) 
 
 // buildChange 是两种写入工具共用的提案构造：没有变化时直接报错，
 // 避免让用户去批准一份空 diff。
-func buildChange(tool, display, rel, root string, old []byte, exists bool, newContent []byte) (*Change, error) {
+func buildChange(tool, display, rel, root, base string, old []byte, exists bool, newContent []byte) (*Change, error) {
 	if exists && bytes.Equal(old, newContent) {
 		return nil, invalidArgs(tool, "%s 的内容没有变化，不需要写入", display)
 	}
@@ -251,6 +268,7 @@ func buildChange(tool, display, rel, root string, old []byte, exists bool, newCo
 		Path:       display,
 		Root:       root,
 		Rel:        rel,
+		Base:       base,
 		Exists:     exists,
 		NewHash:    patch.Hash(newContent),
 		NewContent: newContent,

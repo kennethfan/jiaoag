@@ -82,7 +82,10 @@ type Change struct {
 	// Path 只负责给人看（ADR-0037）。
 	Root string
 	// Rel 是在 Root 内的相对路径；主根下与 Path 相同。
-	Rel      string
+	Rel string
+	// Base 是这一笔改动所属根的绝对路径，只有落在临时目录（不属于任何会话根，
+	// 没有别名）时才填；落盘与 CAS 靠它定位。
+	Base     string
 	Exists   bool   // 原文件是否存在（决定 diff 头是 /dev/null 还是 a/<path>）
 	BaseHash string // 原文件 sha256；新建文件为空串
 	NewHash  string // 新内容 sha256

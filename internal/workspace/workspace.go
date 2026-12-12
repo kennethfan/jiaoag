@@ -342,7 +342,12 @@ func (w *Workspace) Write(rel string, content []byte) error {
 		return fmt.Errorf("workspace: 读取 %s: %w", rel, err)
 	}
 
+	// 父目录不存在就建：临时目录里新建项目是常见用法，而让用户先跑一条
+	// mkdir 只会退化成「用 shell 拼整段脚本」，那反而要过审批。
 	dir := filepath.Dir(abs)
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return fmt.Errorf("workspace: 创建目录 %s: %w", dir, err)
+	}
 	tmp, err := os.CreateTemp(dir, ".jiaoag-*.tmp")
 	if err != nil {
 		return fmt.Errorf("workspace: 在 %s 创建临时文件失败: %w", rel, err)

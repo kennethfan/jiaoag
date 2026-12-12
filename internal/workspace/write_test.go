@@ -119,10 +119,15 @@ func TestWriteRefusesOutsideAndBinary(t *testing.T) {
 	}
 }
 
-func TestWriteRefusesMissingParent(t *testing.T) {
-	ws, _ := newTestWorkspace(t)
-	if err := ws.Write("no/such/dir/a.txt", []byte("x")); err == nil {
-		t.Fatal("父目录不存在时应失败，而不是隐式建目录")
+// v2.77：写入自动建父目录。临时目录里新建项目是最常见的用法，而要求先 mkdir
+// 只会逼模型退回 shell 拼整段脚本——那反而要过审批。
+func TestWriteCreatesMissingParent(t *testing.T) {
+	ws, root := newTestWorkspace(t)
+	if err := ws.Write("no/such/dir/a.txt", []byte("x")); err != nil {
+		t.Fatalf("应自动建父目录: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "no/such/dir/a.txt")); err != nil {
+		t.Fatalf("文件应已落盘: %v", err)
 	}
 }
 

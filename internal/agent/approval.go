@@ -202,6 +202,12 @@ func (a *Agent) changeTarget(change *tools.Change) (*workspace.Workspace, string
 			return ws, rel
 		}
 	}
+	// 临时目录不属于会话根：没有别名可查，只能按工具给出的绝对根定位。
+	if change.Base != "" {
+		if ws, err := workspace.New(change.Base); err == nil {
+			return ws, rel
+		}
+	}
 	return a.opts.Workspace, rel
 }
 
