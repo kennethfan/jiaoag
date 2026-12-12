@@ -269,3 +269,9 @@ input.wide { width: 100%; }
   margin-top: 0.3em;
   opacity: 0.9;
 }
+
+/* v2.81 层次美化：提问、消息间距、面板标题。
+   只做「谁在说」的区分，不动配色变量。 */
+.msg.prompt { border-right: 3px solid var(--accent); }
+.msg + .msg { margin-top: 14px; }
+.modal-head { border-bottom: 2px solid var(--accent); }

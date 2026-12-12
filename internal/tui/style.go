@@ -87,10 +87,24 @@ func (s styler) stylizeLine(line string) string {
 	case strings.HasPrefix(trimmed, "› "):
 		return indent + s.paint(styleAccent, "› ") + s.paint(styleStrong, trimmed[2:])
 	case strings.HasPrefix(trimmed, "jiaoag: "):
-		return indent + s.paint(styleStrong, "jiaoag") + s.paint(styleMuted, ": ") + trimmed[len("jiaoag: "):]
+		// 角色标签用强调色、正文加粗：一眼能分出「谁在说」。
+		return indent + s.paint(styleAccent, "jiaoag") + s.paint(styleMuted, ": ") +
+			s.paint(styleStrong, trimmed[len("jiaoag: "):])
 	case strings.HasPrefix(trimmed, "你 "):
 		return indent + s.paint(styleAccent, "你 ") + trimmed[len("你 "):]
-	case strings.HasPrefix(trimmed, "⚙ "), strings.HasPrefix(trimmed, "⚙"):
+	case strings.HasPrefix(trimmed, "⚙ "):
+		// 工具名是这一行里唯一需要看的东西：参数压暗，名字提亮。
+		rest := trimmed[len("⚙ "):]
+		name, args, _ := strings.Cut(rest, " ")
+		out := s.paint(styleMuted, "⚙ ") + s.paint(styleAccent, name)
+		if args != "" {
+			out += s.paint(styleMuted, " "+args)
+		}
+		return indent + out
+	case strings.HasPrefix(trimmed, "⚙"):
+		return indent + s.paint(styleMuted, trimmed)
+	case strings.HasPrefix(trimmed, "│ "):
+		// 命令输出：整体压暗，和对话正文拉开层次。
 		return indent + s.paint(styleMuted, trimmed)
 	case strings.HasPrefix(trimmed, "↳ "):
 		return indent + s.paint(styleMuted, trimmed)
