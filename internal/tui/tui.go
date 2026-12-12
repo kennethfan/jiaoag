@@ -488,11 +488,48 @@ func shortDuration(d time.Duration) string {
 	return fmt.Sprintf("%.1fs", d.Seconds())
 }
 
+// handlePaste 把终端粘贴的内容塞进输入行。
+//
+// 输入行是单行：换行会被换成空格。多行提示词在 TUI 里本来就写不了，粘贴时
+// 保留换行只会让渲染与提交后的显示对不上。面板打开时忽略——那时按键也进不了
+// 输入行，粘贴不该是唯一的例外。
+func (m *Model) handlePaste(content string) (tea.Model, tea.Cmd) {
+	if m.modalOpen() {
+		return m, nil
+	}
+	text := strings.ReplaceAll(content, "\r\n", "\n")
+	text = strings.ReplaceAll(text, "\r", "\n")
+	text = strings.ReplaceAll(text, "\n", " ")
+	text = strings.ReplaceAll(text, "\t", " ")
+	if text == "" {
+		return m, nil
+	}
+	m.input += text
+	m.completionSel = 0
+	m.completionHidden = false
+	return m, nil
+}
+
+// modalOpen 报告是否有面板占着键盘。
+func (m *Model) modalOpen() bool {
+	return m.approval != nil ||
+		m.queuePanel != nil ||
+		m.modelPanel != nil ||
+		m.skillPanel != nil ||
+		m.mcpPanel != nil ||
+		m.procsPanel != nil ||
+		m.sessionsPanel != nil ||
+		m.help
+}
+
 // Update 处理按键、连接结果与后续帧。
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyPressMsg:
 		return m.handleKey(msg)
+
+	case tea.PasteMsg:
+		return m.handlePaste(msg.Content)
 
 	case connectedMsg:
 		m.conn = msg.conn
