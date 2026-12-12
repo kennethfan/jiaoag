@@ -59,12 +59,12 @@ func (s *Streams) Subscribe(ctx context.Context, in protocol.EventSubscribePaylo
 	subCtx, cancel := context.WithCancel(ctx)
 	sub := s.app.Hub().Subscribe(sessionID)
 	out := make(chan protocol.Envelope, streamBuffer)
-	go s.run(subCtx, out, sub, sessionID, domain.Seq(in.FromSeq))
+	go s.run(subCtx, out, sub, sessionID, domain.Seq(in.FromSeq), in.Batch)
 	return out, cancel, nil
 }
 
 func (s *Streams) run(ctx context.Context, out chan<- protocol.Envelope, sub *event.Subscription,
-	sessionID domain.SessionID, from domain.Seq) {
+	sessionID domain.SessionID, from domain.Seq, batching bool) {
 	defer sub.Close()
 	defer close(out)
 
@@ -79,11 +79,31 @@ func (s *Streams) run(ctx context.Context, out chan<- protocol.Envelope, sub *ev
 			s.pushError(ctx, out, protocol.CodeInternal, err.Error())
 			return
 		}
-		for _, ev := range batch {
-			if !pushEvent(ctx, out, ev) {
-				return
+		if len(batch) > 0 {
+			// 整批一帧：客户端一次应用、一次重绘。逐条发送会让几百条历史
+			// 变成几百帧，屏幕一行行往上刷。
+			items := make([]protocol.StreamEventPayload, 0, len(batch))
+			for _, ev := range batch {
+				items = append(items, protocol.StreamEventPayload{
+					Kind:    string(ev.Type),
+					TaskID:  string(ev.TaskID),
+					Seq:     int64(ev.Seq),
+					Payload: ev.Payload,
+				})
+				sent = ev.Seq
 			}
-			sent = ev.Seq
+			if batching {
+				if !pushBatch(ctx, out, sessionID, items) {
+					return
+				}
+			} else {
+				// 客户端没声明能处理批量：维持一事件一帧的老行为。
+				for _, item := range items {
+					if !pushStreamEvent(ctx, out, sessionID, item) {
+						return
+					}
+				}
+			}
 		}
 		if len(batch) < replayBatch {
 			break
@@ -252,6 +272,33 @@ func send(ctx context.Context, out chan<- protocol.Envelope, env protocol.Envelo
 	case out <- env:
 		return true
 	}
+}
+
+// pushBatch 把一批回放事件发成一帧。外层 Seq 取最后一条，供客户端兜底推进水位。
+func pushBatch(ctx context.Context, out chan<- protocol.Envelope,
+	sessionID domain.SessionID, items []protocol.StreamEventPayload) bool {
+	if len(items) == 0 {
+		return true
+	}
+	env, err := protocol.New(protocol.TypeEventBatch, protocol.EventBatchPayload{Events: items})
+	if err != nil {
+		return true // 序列化失败不该终止整条订阅
+	}
+	env.SessionID = string(sessionID)
+	env.Seq = items[len(items)-1].Seq
+	return send(ctx, out, env)
+}
+
+// pushStreamEvent 发送一条已经归一化成 StreamEventPayload 的事件。
+func pushStreamEvent(ctx context.Context, out chan<- protocol.Envelope,
+	sessionID domain.SessionID, item protocol.StreamEventPayload) bool {
+	env, err := protocol.New(protocol.TypeEvent, item)
+	if err != nil {
+		return true // 单条坏事件不该终止整条订阅
+	}
+	env.SessionID = string(sessionID)
+	env.Seq = item.Seq
+	return send(ctx, out, env)
 }
 
 func pushEvent(ctx context.Context, out chan<- protocol.Envelope, ev domain.Event) bool {

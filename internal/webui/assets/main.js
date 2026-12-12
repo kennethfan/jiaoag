@@ -107,7 +107,7 @@ function connect(token) {
 function onOpen() {
   if (state.currentId) {
     // 重连：从 lastSeq 增量续传，服务端会用 event.snapshot 补待审批。
-    link.send(T.eventSubscribe, { session_id: state.currentId, from_seq: state.lastSeq });
+    link.send(T.eventSubscribe, { session_id: state.currentId, from_seq: state.lastSeq, batch: true });
     return;
   }
   restoring = true;
@@ -199,6 +199,15 @@ function handleFrame(env) {
       if (env.session_id && env.session_id !== state.currentId) noteBackground(env);
       else applyEvent(env);
       break;
+    case T.eventBatch:
+      // 回放按批到达：一次应用整批，只重绘一次。逐帧 apply 会让历史恢复
+      // 像刷屏一样闪。
+      for (const item of env.payload?.events || []) {
+        const one = { ...env, type: T.event, seq: item.seq, payload: item };
+        if (env.session_id && env.session_id !== state.currentId) noteBackground(one);
+        else applyEvent(one);
+      }
+      break;
   }
   scheduleRender();
 }
@@ -207,7 +216,7 @@ function handleSnapshot(p) {
   if (!p) return;
   if (p.reset) {
     resetView();
-    link.send(T.eventSubscribe, { session_id: state.currentId, from_seq: 0 });
+    link.send(T.eventSubscribe, { session_id: state.currentId, from_seq: 0, batch: true });
     return;
   }
   for (const ev of p.pending || []) {
@@ -230,7 +239,7 @@ function adoptSession(p) {
     t.unread = 0;
   }
   push({ kind: 'note', text: p.title ? `已进入会话：${p.title}` : '已进入会话（未命名，可在「会话」里改名）' });
-  link.send(T.eventSubscribe, { session_id: p.id, from_seq: 0 });
+  link.send(T.eventSubscribe, { session_id: p.id, from_seq: 0, batch: true });
 }
 
 function handleSessions(sessions) {
@@ -266,7 +275,7 @@ function restoreSessions(sessions) {
   push({ kind: 'note', text: cur.title ? `继续会话：${cur.title}` : '继续会话（未命名）' });
   if (cur.model) push({ kind: 'note', text: `模型：${cur.provider ? cur.provider + '/' : ''}${cur.model}` });
   if (sessions.length > 1) push({ kind: 'note', text: `本目录有 ${sessions.length} 条会话，已全部开成标签` });
-  link.send(T.eventSubscribe, { session_id: cur.id, from_seq: 0 });
+  link.send(T.eventSubscribe, { session_id: cur.id, from_seq: 0, batch: true });
 }
 
 function handleDeleted(id) {
@@ -344,7 +353,7 @@ function switchSession(id) {
   }
   push({ kind: 'note', text: t?.title ? `切换到会话：${t.title}` : '切换到会话' });
   // 不退订旧会话：后台任务的徽标要继续更新（与 TUI 一致）。
-  link.send(T.eventSubscribe, { session_id: id, from_seq: 0 });
+  link.send(T.eventSubscribe, { session_id: id, from_seq: 0, batch: true });
 }
 
 function closeTab(id) {

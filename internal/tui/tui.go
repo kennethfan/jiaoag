@@ -578,6 +578,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				sendCmd(m.conn, protocol.TypeEventSubscribe, protocol.EventSubscribePayload{
 					SessionID: m.sessionID,
 					FromSeq:   from,
+					Batch:     true,
 				}),
 			)
 		}
@@ -1085,6 +1086,7 @@ func (m *Model) handleEnvelope(env protocol.Envelope) tea.Cmd {
 			return sendCmd(m.conn, protocol.TypeEventSubscribe, protocol.EventSubscribePayload{
 				SessionID: m.sessionID,
 				FromSeq:   0,
+				Batch:     true,
 			})
 		}
 		for _, ev := range p.Pending {
@@ -1193,6 +1195,7 @@ func (m *Model) handleEnvelope(env protocol.Envelope) tea.Cmd {
 		return m.switchSessionCmd("", protocol.EventSubscribePayload{
 			SessionID: m.sessionID,
 			FromSeq:   0,
+			Batch:     true,
 		})
 
 	case protocol.TypeSessionUpdated:
@@ -1362,6 +1365,32 @@ func (m *Model) handleEnvelope(env protocol.Envelope) tea.Cmd {
 
 	case protocol.TypeEvent:
 		return m.handleEvent(env)
+
+	case protocol.TypeEventBatch:
+		// 回放批量到货：一次 Update 应用整批，只重绘一次。逐帧重绘几百条历史
+		// 就是用户看到的「恢复会话时刷屏」。
+		var p protocol.EventBatchPayload
+		if err := env.Decode(&p); err != nil {
+			return nil
+		}
+		var cmds []tea.Cmd
+		for _, item := range p.Events {
+			one := protocol.Envelope{
+				Type:      protocol.TypeEvent,
+				SessionID: env.SessionID,
+				Seq:       item.Seq,
+			}
+			if raw, err := json.Marshal(item); err == nil {
+				one.Payload = raw
+			}
+			if cmd := m.handleEvent(one); cmd != nil {
+				cmds = append(cmds, cmd)
+			}
+		}
+		if len(cmds) == 0 {
+			return nil
+		}
+		return tea.Batch(cmds...)
 	}
 	return nil
 }

@@ -120,6 +120,7 @@ func (m *Model) activateTab(id, oldID string) (tea.Model, tea.Cmd) {
 	return m, m.switchSessionCmd(oldID, protocol.EventSubscribePayload{
 		SessionID: id,
 		FromSeq:   0,
+		Batch:     true,
 	})
 }
 
@@ -334,5 +335,6 @@ func (m *Model) restoreWorkspaceSessions(sessions []protocol.SessionSummaryPaylo
 	return m.switchSessionCmd("", protocol.EventSubscribePayload{
 		SessionID: cur.ID,
 		FromSeq:   0,
+		Batch:     true,
 	})
 }

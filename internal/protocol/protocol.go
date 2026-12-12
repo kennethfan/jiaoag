@@ -75,6 +75,7 @@ const (
 	TypeApprovalResolve = "approval.resolve" // C→S：对一次待审批给出裁决
 	TypeEventSubscribe  = "event.subscribe"  // C→S
 	TypeEventSnapshot   = "event.snapshot"   // S→C：增量订阅时补发非事件态（待审批）
+	TypeEventBatch      = "event.batch"      // S→C：回放时打包的多条事件
 	// TypeEventUnsubscribe 停掉某会话的推送：换会话时旧订阅不取消的话，
 	// 两边事件会混在同一条连接上（subs 是按会话 id 分键的）。
 	TypeEventUnsubscribe = "event.unsubscribe" // C→S
@@ -420,14 +421,28 @@ type TaskPayload struct {
 type EventSubscribePayload struct {
 	SessionID string `json:"session_id"`
 	FromSeq   int64  `json:"from_seq"`
+	// Batch 表示客户端能处理 event.batch：回放时把一批事件装进一帧，
+	// 客户端一次应用、只重绘一次。不设时仍逐条下发，兼容老客户端。
+	Batch bool `json:"batch,omitempty"`
 }
 
 // StreamEventPayload 是 event 帧的载荷：信封带 seq 与 session_id，
 // 载荷只描述事件本身。
 type StreamEventPayload struct {
-	Kind    string          `json:"kind"`
-	TaskID  string          `json:"task_id,omitempty"`
+	Kind   string `json:"kind"`
+	TaskID string `json:"task_id,omitempty"`
+	// Seq 只在 event.batch 的条目里使用：批量帧的外层只有一个 Seq，
+	// 逐条事件需要各自的序号才能去重与推进 lastSeq。
+	Seq     int64           `json:"seq,omitempty"`
 	Payload json.RawMessage `json:"payload,omitempty"`
+}
+
+// EventBatchPayload 是回放时把多条事件打包成一帧的载荷。
+//
+// 一条事件一帧会让客户端每帧重绘一次：几百条历史滚过去就是「刷屏」。
+// 打包之后客户端在同一次循环里应用完再画，只出现一帧。实时推送仍逐条发。
+type EventBatchPayload struct {
+	Events []StreamEventPayload `json:"events"`
 }
 
 // EventSnapshotPayload 是增量订阅（from_seq>0）在回放之后补发的一次快照。

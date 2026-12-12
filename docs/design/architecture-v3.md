@@ -21,7 +21,7 @@
          ▼                     ▼             ▼
 ┌────────────────── 契约 internal/rpc ──────────────────┐
 │ Service：20 个强类型方法，全部带 Principal             │
-│ Streams：回放 → 快照 → 去重 → live + 库补拉           │
+│ Streams：批量回放 → 快照 → 去重 → live + 库补拉       │
 │ Error{Code,Message}：错误码只在这里定义                │
 └────────────────────────┬───────────────────────────────┘
                          ▼
@@ -217,7 +217,7 @@ workspace:memory    MEMORY.md（主根 ≤8 KB；挂附加根时最多 16 KB，�
 |---|---|
 | `sessions` | 会话：工作区、provider/model、标题、附加根 |
 | `tasks` | 任务：状态、prompt、技能/模型覆盖、`owner`、`lease_until` |
-| `events` | 追加式事件日志（回放与跨进程补拉的来源） |
+| `events` | 追加式事件日志（回放与跨进程补拉的来源）；回放按 `event.batch` 打包下发，避免逐条重绘 |
 | `tool_calls` | 工具调用投影（含输出日志路径） |
 | `approvals` | 审批：kind/risk/decision/source/hunks |
 | `proposals` | diff 提案与状态（含完整 diff） |

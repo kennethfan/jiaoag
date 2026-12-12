@@ -77,7 +77,7 @@ func Main() {
 	fmt.Printf("会话: %s workspace=%s provider=%s model=%s\n", sessionID, *workspace, *provider, *model)
 
 	if err := send(ctx, conn, protocol.TypeEventSubscribe, protocol.EventSubscribePayload{
-		SessionID: sessionID, FromSeq: 0,
+		SessionID: sessionID, FromSeq: 0, Batch: true,
 	}); err != nil {
 		fail(err)
 	}

@@ -7,6 +7,7 @@ export const T = {
   pong: 'pong',
   error: 'error',
   event: 'event',
+  eventBatch: 'event.batch',
 
   sessionCreate: 'session.create',
   sessionCreated: 'session.created',

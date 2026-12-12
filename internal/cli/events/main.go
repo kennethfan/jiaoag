@@ -292,7 +292,7 @@ func runWS(ctx context.Context, opts options, out *printer, rs *resume) error {
 	rs.started = true
 
 	if err := send(protocol.TypeEventSubscribe, protocol.EventSubscribePayload{
-		SessionID: sessionID, FromSeq: eventHead,
+		SessionID: sessionID, FromSeq: eventHead, Batch: true,
 	}); err != nil {
 		return err
 	}
@@ -343,6 +343,26 @@ func runWS(ctx context.Context, opts options, out *printer, rs *resume) error {
 			if env.Seq > lastSeq {
 				lastSeq = env.Seq
 				rs.lastSeq = env.Seq
+			}
+		case protocol.TypeEventBatch:
+			// 回放按批到达：逐条输出，但用条目自己的 seq 推进水位，
+			// 否则 --until-now 会以为还停在批量帧的开始位置。
+			var p protocol.EventBatchPayload
+			if err := env.Decode(&p); err != nil {
+				return err
+			}
+			for _, item := range p.Events {
+				one := env
+				one.Type = protocol.TypeEvent
+				one.Seq = item.Seq
+				if raw, err := json.Marshal(item); err == nil {
+					one.Payload = raw
+				}
+				out.event(one, item)
+				if item.Seq > lastSeq {
+					lastSeq = item.Seq
+					rs.lastSeq = item.Seq
+				}
 			}
 		case protocol.TypeAuditTailResult:
 			var p protocol.AuditTailResultPayload
