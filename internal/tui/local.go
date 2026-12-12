@@ -191,6 +191,20 @@ func (t *localTransport) Send(env protocol.Envelope) error {
 			out, err = t.svc.AuditTail(ctx, t.pr, p)
 			err = t.finish(err, protocol.TypeAuditTailResult, out, "")
 		}
+	case protocol.TypeAllowanceList:
+		var p protocol.AllowanceListPayload
+		if err = env.Decode(&p); err == nil {
+			var out protocol.AllowanceListResultPayload
+			out, err = t.svc.AllowanceList(ctx, t.pr, p)
+			err = t.finish(err, protocol.TypeAllowanceListResult, out, "")
+		}
+	case protocol.TypeAllowanceRevoke:
+		var p protocol.AllowanceRevokePayload
+		if err = env.Decode(&p); err == nil {
+			var out protocol.AllowanceRevokedPayload
+			out, err = t.svc.AllowanceRevoke(ctx, t.pr, p)
+			err = t.finish(err, protocol.TypeAllowanceRevoked, out, "")
+		}
 	case protocol.TypeProcList:
 		var p protocol.ProcListPayload
 		if err = env.Decode(&p); err == nil {

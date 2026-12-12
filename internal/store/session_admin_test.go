@@ -151,7 +151,7 @@ func TestDeleteSessionRemovesRelatedRows(t *testing.T) {
 	if _, err := s.Apply(ctx, domain.Transition{TaskID: task.ID, To: domain.TaskCompleted}); err != nil {
 		t.Fatalf("置 completed: %v", err)
 	}
-	if err := s.RememberSessionApproval(ctx, string(sess.ID), "k", domain.Now(), domain.Now().Add(time.Hour)); err != nil {
+	if err := s.RememberSessionApproval(ctx, string(sess.ID), "k", "标签", domain.Now(), domain.Now().Add(time.Hour)); err != nil {
 		t.Fatalf("记 allow_session: %v", err)
 	}
 

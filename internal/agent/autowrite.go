@@ -10,6 +10,7 @@ import (
 
 	"github.com/kennethfan/jiaoag/internal/domain"
 	"github.com/kennethfan/jiaoag/internal/patch"
+	"github.com/kennethfan/jiaoag/internal/safepath"
 	"github.com/kennethfan/jiaoag/internal/tools"
 )
 
@@ -142,46 +143,9 @@ func matchRoot(path string, roots []string) (root, kind string, ok bool) {
 	return root, "workspace", true
 }
 
-// sensitiveWrite 判断根内相对路径是否属于「改坏了会静默出事」的那一类。
-// 这些路径即使在 workspace 模式下也保留审批。
-func sensitiveWrite(rel string) bool {
-	parts := strings.Split(rel, "/")
-	for _, part := range parts {
-		switch part {
-		case ".git", ".jiaoag", ".agents":
-			return true
-		}
-	}
-	lower := strings.ToLower(rel)
-	if strings.HasPrefix(lower, ".github/workflows/") {
-		return true
-	}
-	base := parts[len(parts)-1]
-	switch base {
-	case "AGENTS.md", "MEMORY.md", ".npmrc", ".netrc", ".git-credentials", ".pgpass":
-		return true
-	}
-	// 构建入口：make 已在命令白名单里免审，如果 Makefile 也能静默改写，
-	// 就等于「改脚本 → 自动执行」的免审链路。改它必须让人看 diff。
-	if base == "Makefile" || base == "makefile" || base == "GNUmakefile" ||
-		strings.HasSuffix(strings.ToLower(base), ".mk") {
-		return true
-	}
-	if base == ".env" || strings.HasPrefix(base, ".env.") {
-		return true
-	}
-	for _, prefix := range []string{"id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"} {
-		if strings.HasPrefix(base, prefix) {
-			return true
-		}
-	}
-	for _, suffix := range []string{".pem", ".p12", ".pfx", ".keystore", ".jks", ".kdbx", ".ppk"} {
-		if strings.HasSuffix(strings.ToLower(base), suffix) {
-			return true
-		}
-	}
-	return false
-}
+// sensitiveWrite 判断根内相对路径是否属于敏感路径。规则在 safepath 里，
+// 会话级放行（app）用的是同一份，避免两处判断漂移。
+func sensitiveWrite(rel string) bool { return safepath.Sensitive(rel) }
 
 // applyAutoChange 是不经审批的写入路径：事件、审计、CAS 一个不少，只是没有
 // 等待裁决这一步。proposal.created 带上 diff，事后仍能回答改了哪些行。

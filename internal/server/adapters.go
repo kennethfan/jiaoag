@@ -396,6 +396,44 @@ func (s *Server) handleEventHead(ctx context.Context, c *clientConn, env protoco
 	s.reply(ctx, c, protocol.TypeEventHeadResult, out, p.SessionID)
 }
 
+func (s *Server) handleAllowanceList(ctx context.Context, c *clientConn, env protocol.Envelope) {
+	if !s.requireCore(ctx, c) {
+		return
+	}
+	var p protocol.AllowanceListPayload
+	if !s.decode(ctx, c, env, &p) {
+		return
+	}
+	if p.SessionID == "" {
+		p.SessionID = env.SessionID
+	}
+	out, err := s.core.AllowanceList(ctx, c.principal(), p)
+	if err != nil {
+		s.fail(ctx, c, err)
+		return
+	}
+	s.reply(ctx, c, protocol.TypeAllowanceListResult, out, p.SessionID)
+}
+
+func (s *Server) handleAllowanceRevoke(ctx context.Context, c *clientConn, env protocol.Envelope) {
+	if !s.requireCore(ctx, c) {
+		return
+	}
+	var p protocol.AllowanceRevokePayload
+	if !s.decode(ctx, c, env, &p) {
+		return
+	}
+	if p.SessionID == "" {
+		p.SessionID = env.SessionID
+	}
+	out, err := s.core.AllowanceRevoke(ctx, c.principal(), p)
+	if err != nil {
+		s.fail(ctx, c, err)
+		return
+	}
+	s.reply(ctx, c, protocol.TypeAllowanceRevoked, out, p.SessionID)
+}
+
 func (s *Server) handleProcList(ctx context.Context, c *clientConn, env protocol.Envelope) {
 	if !s.requireCore(ctx, c) {
 		return

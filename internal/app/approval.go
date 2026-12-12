@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/kennethfan/jiaoag/internal/agent"
+	approvalpkg "github.com/kennethfan/jiaoag/internal/approval"
 	"github.com/kennethfan/jiaoag/internal/domain"
 )
 
@@ -34,7 +35,7 @@ func (a *App) AwaitApproval(ctx context.Context, req agent.ApprovalRequest) (age
 	// 会话白名单在库里：重启后同一会话的同类调用不该再问一遍。
 	// 读失败按「没授权」处理——多问一次比误放行安全，真正的写失败会在
 	// ResolveApproval 里暴露出来。
-	if approved, err := a.store.SessionApproval(ctx, string(req.SessionID), approvalKey(req.Tool, req.Args), domain.Now()); err == nil && approved {
+	if a.sessionApproved(ctx, string(req.SessionID), req.Tool, req.Args, domain.Now()) {
 		return agent.ApprovalResult{Decision: domain.DecisionAllowSession, Source: domain.SourcePolicy}, nil
 	}
 	// 先看一眼：用户可能在协程走到这里之前就已经批了。
@@ -140,9 +141,24 @@ func (a *App) ResolveApproval(ctx context.Context, sessionID domain.SessionID,
 			return err
 		}
 		now := domain.Now()
-		if err := a.store.RememberSessionApproval(ctx, string(task.SessionID),
-			approvalKey(call.Name, call.Args), now, now.Add(a.approvalTTL())); err != nil {
+		expires := now.Add(a.approvalTTL())
+		remember := func(key, label string) error {
+			if key == "" {
+				return nil
+			}
+			return a.store.RememberSessionApproval(ctx, string(task.SessionID), key, label, now, expires)
+		}
+		// 精确键总写：同一条参数再出现时不必依赖放宽规则，也让撤销时能看到
+		// 「这一条具体批了什么」。
+		if err := remember(approvalKey(call.Name, call.Args),
+			approvalpkg.Describe(call.Name, call.Args)); err != nil {
 			return err
+		}
+		// 放宽键可能为空（shell 命令、敏感路径等）：那些调用只能精确批准。
+		if key, label := approvalpkg.Scope(call.Name, call.Args); key != "" {
+			if err := remember(key, label); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -157,6 +173,20 @@ func (a *App) approvalTTL() time.Duration {
 		return a.sessionApprovalTTL
 	}
 	return DefaultApprovalTTL
+}
+
+// sessionApproved 判断这次调用是否已被本会话的放行覆盖：精确键优先，
+// 再看「同类操作」的放宽键。读失败按未授权处理（多问一次比误放行安全）。
+func (a *App) sessionApproved(ctx context.Context, sessionID, tool string, args []byte, now time.Time) bool {
+	if ok, err := a.store.SessionApproval(ctx, sessionID, approvalKey(tool, args), now); err == nil && ok {
+		return true
+	}
+	key, _ := approvalpkg.Scope(tool, args)
+	if key == "" {
+		return false
+	}
+	ok, err := a.store.SessionApproval(ctx, sessionID, key, now)
+	return err == nil && ok
 }
 
 // approvalKey 是 allow_session 的键：工具名 + 参数原文的摘要。

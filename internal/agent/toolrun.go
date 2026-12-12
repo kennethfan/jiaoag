@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"github.com/kennethfan/jiaoag/internal/approval"
 	"path/filepath"
 	"strings"
 	"time"
@@ -238,4 +239,11 @@ func describeApproved(c *tools.Change) string {
 		verb = "已新建"
 	}
 	return fmt.Sprintf("%s %s（内容摘要 %s）", verb, c.Path, patch.ShortHash(c.NewHash))
+}
+
+// scopeLabel 给出「本会话内同类都批准」的覆盖范围说明，与 app 落库时用的
+// 键来自同一个函数，避免界面承诺的范围与实际记录不一致。
+func scopeLabel(tool string, args []byte) string {
+	_, label := approval.Scope(tool, args)
+	return label
 }

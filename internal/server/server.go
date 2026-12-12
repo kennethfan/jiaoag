@@ -447,6 +447,10 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 			s.handleMCPList(ctx, c, env)
 		case protocol.TypeAuditTail:
 			s.handleAuditTail(ctx, c, env)
+		case protocol.TypeAllowanceList:
+			s.handleAllowanceList(ctx, c, env)
+		case protocol.TypeAllowanceRevoke:
+			s.handleAllowanceRevoke(ctx, c, env)
 		case protocol.TypeProcList:
 			s.handleProcList(ctx, c, env)
 		case protocol.TypeProcStop:
@@ -517,7 +521,8 @@ func isWriteCommand(typ string) bool {
 		protocol.TypeProjectRevoke,
 		protocol.TypeProcStop,
 		protocol.TypeProcKill,
-		protocol.TypeProcClean:
+		protocol.TypeProcClean,
+		protocol.TypeAllowanceRevoke:
 		return true
 	default:
 		return false

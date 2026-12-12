@@ -93,7 +93,11 @@ type Store interface {
 	// SessionApproval 判断会话内是否已放行过这组「工具 + 参数原文」。
 	SessionApproval(ctx context.Context, sessionID, key string, now time.Time) (bool, error)
 	// RememberSessionApproval 记录一次 allow_session 及其过期时间。
-	RememberSessionApproval(ctx context.Context, sessionID, key string, now, expiresAt time.Time) error
+	RememberSessionApproval(ctx context.Context, sessionID, key, label string, now, expiresAt time.Time) error
+	// ListSessionApprovals 返回会话内仍有效的放行，供 /allow 面板。
+	ListSessionApprovals(ctx context.Context, sessionID string, now time.Time) ([]store.SessionApprovalEntry, error)
+	// DeleteSessionApproval 撤销一条放行。
+	DeleteSessionApproval(ctx context.Context, sessionID, key string) (bool, error)
 	// ResolveApprovalDecision 用 CAS 写入裁决，返回是否由本次调用落定。
 	GetBackgroundProc(ctx context.Context, id string) (store.BackgroundProc, error)
 	MarkBackgroundProc(ctx context.Context, id, status string) error

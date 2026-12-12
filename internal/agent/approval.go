@@ -86,6 +86,7 @@ func (a *Agent) proposeChange(ctx context.Context, task domain.Task, toolCall *d
 			Path:       change.Path,
 			Diff:       change.Diff,
 			Truncated:  change.Truncated,
+			Scope:      scopeLabel(toolCall.Name, toolCall.Args),
 		})
 	if err != nil {
 		return tools.Result{}, err

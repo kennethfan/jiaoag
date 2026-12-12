@@ -188,6 +188,7 @@ func (a *Agent) proposeCommand(ctx context.Context, task domain.Task, toolCall *
 			Backend:    cmd.Backend,
 			TimeoutMS:  cmd.Timeout.Milliseconds(),
 			Reason:     decision.Reason,
+			Scope:      scopeLabel(toolCall.Name, toolCall.Args),
 		})
 	if err != nil {
 		return tools.Result{}, nil, err

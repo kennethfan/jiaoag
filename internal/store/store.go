@@ -364,6 +364,9 @@ func (s *Store) verifySchema(ctx context.Context, version int) error {
 	if version >= 11 {
 		probes = append(probes, `SELECT key, ratio FROM token_ratios LIMIT 1`)
 	}
+	if version >= 14 {
+		probes = append(probes, `SELECT key, label, expires_at FROM session_approvals LIMIT 1`)
+	}
 	if version >= 13 {
 		probes = append(probes, "SELECT prompt_append FROM sessions LIMIT 1")
 	}

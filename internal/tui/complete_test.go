@@ -133,12 +133,13 @@ func TestCompletionKeepsFrameHeight(t *testing.T) {
 func TestHelpListsEveryCommand(t *testing.T) {
 	m := newModel(t)
 	rows := m.helpRows()
-	seen := make(map[string]bool, len(rows))
+	// 一行可以列多个同族命令（/models 与 /model），只要名字出现在某个键位列里即可。
+	joined := ""
 	for _, r := range rows {
-		seen[r[0]] = true
+		joined += r[0] + "\n"
 	}
 	for _, c := range commandHints {
-		if !seen[c.name] {
+		if !strings.Contains(joined, c.name) {
 			t.Fatalf("帮助面板缺少命令 %s", c.name)
 		}
 	}

@@ -266,7 +266,11 @@ type ApprovalRequestedPayload struct {
 	// 用户至少要看见「哪个来源的哪个工具、带了什么参数」。
 	Tool   string `json:"tool,omitempty"`
 	Source string `json:"source,omitempty"`
-	Args   string `json:"args,omitempty"`
+	// Scope 是「本会话内同类都批准」覆盖范围的一句话说明（例如「目录 notes/」）。
+	// 为空表示这次调用不参与放宽，只能精确批准。由 approval.Scope 统一决定，
+	// 界面据此告诉用户「按 a 会放行到哪」，而不是笼统一句「都批准」。
+	Scope string `json:"scope,omitempty"`
+	Args  string `json:"args,omitempty"`
 }
 
 type ApprovalResolvedPayload struct {

@@ -550,6 +550,17 @@ func builtinRisky(base string, argv []string) string {
 	return riskyMatch(list, argv)
 }
 
+// RiskyArgv 报告这组 argv 是否命中代码级的高风险子命令底线。
+//
+// 导出给「会话级放行」用：放宽同类命令时必须先问一句「这条会不会本来
+// 就该每次问人」，否则一次 `allow_session` 就能绕开发布/部署的强制审批。
+func RiskyArgv(argv []string) bool {
+	if len(argv) == 0 {
+		return false
+	}
+	return builtinRisky(filepath.Base(argv[0]), argv) != ""
+}
+
 func riskySubcommand(rule Rule, argv []string) string {
 	return riskyMatch(rule.RiskSubcommands, argv)
 }

@@ -51,6 +51,10 @@ const (
 	TypeProcKill             = "proc.kill"              // C→S：校验启动时间后终止孤儿进程
 	TypeProcClean            = "proc.clean"             // C→S：删除一条非 running 的进程记录
 	TypeProcActionResult     = "proc.action.result"     // S→C：proc.stop/kill/clean 的结果
+	TypeAllowanceList        = "allowance.list"         // C→S：列出本会话仍在生效的放行
+	TypeAllowanceListResult  = "allowance.list.result"  // S→C
+	TypeAllowanceRevoke      = "allowance.revoke"       // C→S：撤销一条放行
+	TypeAllowanceRevoked     = "allowance.revoked"      // S→C
 	// TypeAuditTail 是只读的审计增量拉取：按 audit.id 游标向后取，供
 	// jiaoag events 之类的导出/监控客户端使用。after_id 为负表示只取
 	// 当前水位（不返回记录，只给 next_id）。
@@ -486,6 +490,35 @@ type ProcActionPayload struct {
 }
 
 // ProcActionResultPayload 说明这次动作是就地完成还是只投递给了属主。
+// AllowanceListPayload 请求本会话的放行列表；SessionID 空时回退信封上的会话。
+type AllowanceListPayload struct {
+	SessionID string `json:"session_id,omitempty"`
+}
+
+// AllowanceEntry 是一条放行：label 给人看，key 用于撤销。
+type AllowanceEntry struct {
+	Key       string `json:"key"`
+	Label     string `json:"label,omitempty"`
+	ExpiresAt int64  `json:"expires_at"` // 毫秒时间戳
+}
+
+// AllowanceListResultPayload 按过期时间升序返回。
+type AllowanceListResultPayload struct {
+	Entries []AllowanceEntry `json:"entries"`
+}
+
+// AllowanceRevokePayload 撤销一条放行。
+type AllowanceRevokePayload struct {
+	SessionID string `json:"session_id,omitempty"`
+	Key       string `json:"key"`
+}
+
+// AllowanceRevokedPayload 是撤销结果；Removed=false 表示这条已经不存在。
+type AllowanceRevokedPayload struct {
+	Key     string `json:"key"`
+	Removed bool   `json:"removed"`
+}
+
 type ProcActionResultPayload struct {
 	ID      string `json:"id"`
 	Local   bool   `json:"local,omitempty"`

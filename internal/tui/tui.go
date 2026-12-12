@@ -96,6 +96,8 @@ type Model struct {
 	mcpPanel *mcpPanelView
 	// procsPanel 非空表示 /ps 的后台进程面板打开。
 	procsPanel *procsPanelView
+	// allowancePanel 非空表示 /allow 的本会话放行面板打开。
+	allowancePanel *allowancePanelView
 	// sessionsPanel 非空表示 /sessions 的会话管理面板打开。
 	sessionsPanel *sessionsPanelView
 	// tabs 是同窗口打开的多条会话；当前那条由 sessionID 指出，对话区只渲染它。
@@ -217,6 +219,9 @@ type approvalView struct {
 	backend   string
 	timeoutMS int64
 	reason    string
+	// scope 是「本会话内同类都批准」覆盖范围（来自 approval.requested），
+	// 为空表示这次只能精确批准。面板据此把 a 键的真实含义写清楚。
+	scope string
 	// 外部工具（MCP）没有 diff / argv：面板展示来源、工具名与参数摘要。
 	tool   string
 	source string
@@ -533,6 +538,7 @@ func (m *Model) modalOpen() bool {
 		m.skillPanel != nil ||
 		m.mcpPanel != nil ||
 		m.procsPanel != nil ||
+		m.allowancePanel != nil ||
 		m.sessionsPanel != nil ||
 		m.help
 }
@@ -722,6 +728,9 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.mcpPanel != nil {
 		return m.handleMCPKey(key)
+	}
+	if m.allowancePanel != nil {
+		return m.handleAllowanceKey(key)
 	}
 	if m.procsPanel != nil {
 		return m.handleProcsKey(key)
@@ -916,6 +925,12 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			})
 		}
 		// /ps 列出后台进程：故意跨会话，否则属主失联的孤儿永远看不到。
+		if text == "/allow" {
+			m.input = ""
+			m.appendLine("正在获取本会话的放行列表…")
+			return m, sendCmd(m.conn, protocol.TypeAllowanceList,
+				protocol.AllowanceListPayload{SessionID: m.sessionID})
+		}
 		if text == "/ps" {
 			m.input = ""
 			m.appendLine("正在获取后台进程…")
@@ -1258,6 +1273,32 @@ func (m *Model) handleEnvelope(env protocol.Envelope) tea.Cmd {
 		m.mcpPanel = newMCPPanel(p.Servers)
 		return nil
 
+	case protocol.TypeAllowanceListResult:
+		var p protocol.AllowanceListResultPayload
+		if err := env.Decode(&p); err != nil {
+			return nil
+		}
+		m.allowancePanel = nil
+		if len(p.Entries) == 0 {
+			m.appendLine("本会话没有放行记录：每次审批都会单独询问")
+			return nil
+		}
+		m.allowancePanel = newAllowancePanel(p.Entries)
+		return nil
+
+	case protocol.TypeAllowanceRevoked:
+		var p protocol.AllowanceRevokedPayload
+		if err := env.Decode(&p); err != nil {
+			return nil
+		}
+		if p.Removed {
+			m.appendLine("已撤销放行：" + shortID(p.Key))
+		} else {
+			m.appendLine("这条放行已经不存在（可能已过期）")
+		}
+		return sendCmd(m.conn, protocol.TypeAllowanceList,
+			protocol.AllowanceListPayload{SessionID: m.sessionID})
+
 	case protocol.TypeProcListResult:
 		var p protocol.ProcListResultPayload
 		if err := env.Decode(&p); err != nil {
@@ -1265,6 +1306,7 @@ func (m *Model) handleEnvelope(env protocol.Envelope) tea.Cmd {
 		}
 		if len(p.Procs) == 0 {
 			m.procsPanel = nil
+			m.allowancePanel = nil
 			m.appendLine("没有后台进程")
 			return nil
 		}
@@ -1589,6 +1631,7 @@ func (m *Model) showApprovalRequest(a domain.ApprovalRequestedPayload, announce 
 			backend:   a.Backend,
 			timeoutMS: a.TimeoutMS,
 			reason:    a.Reason,
+			scope:     a.Scope,
 		}
 		if announce {
 			shown := strings.Join(a.Command, " ")
@@ -1607,6 +1650,7 @@ func (m *Model) showApprovalRequest(a domain.ApprovalRequestedPayload, announce 
 			source: a.Source,
 			args:   a.Args,
 			reason: a.Reason,
+			scope:  a.Scope,
 		}
 		if announce {
 			m.appendLine(fmt.Sprintf("⚠ 待审批外部工具：%s（%s）", a.Tool, a.Source))
@@ -1621,6 +1665,8 @@ func (m *Model) showApprovalRequest(a domain.ApprovalRequestedPayload, announce 
 		truncated: a.Truncated,
 		added:     added,
 		removed:   removed,
+		reason:    a.Reason,
+		scope:     a.Scope,
 	}
 	// 只有一块时逐块选择没有意义，直接走全量视图。
 	if hs, err := patch.ParseHunks(a.Diff); err == nil && len(hs) > 1 {
@@ -1726,6 +1772,8 @@ func (m *Model) View() tea.View {
 		modalText = m.renderSkillPanel()
 	case m.mcpPanel != nil:
 		modalText = m.renderMCPPanel()
+	case m.allowancePanel != nil:
+		modalText = m.renderAllowancePanel()
 	case m.procsPanel != nil:
 		modalText = m.renderProcsPanel()
 	case m.sessionsPanel != nil:
@@ -2243,11 +2291,11 @@ func (m *Model) helpRows() [][2]string {
 		{"ctrl+u/d", "全屏下半页翻"},
 		{"home/end", "跳到最早 / 回到最新"},
 		{"ctrl+x", "终止正在跑的 !本机命令"},
-		{"/models", "切换会话模型"},
-		{"/model", "只给下一条任务指定模型"},
+		{"/models /model", "切换会话模型 / 只给下一条任务指定模型"},
 		{"/skill", "指定下一条任务加载的技能"},
 		{"/技能名 问题", "用某个「仅手动」技能直接提交任务（不带问题则先指定）"},
 		{"/mcp", "MCP server 与工具数"},
+		{"/allow", "本会话的放行列表（可撤销，之后的同类操作会重新询问）"},
 		{"/ps", "后台进程（含孤儿，可停止/终止/删记录）"},
 		{"/roots", "会话挂载的附加根"},
 		{"/new", "新开一条会话（作为新标签，旧会话继续在后台跑）"},
@@ -2591,7 +2639,7 @@ func (m *Model) renderApprovalButtons(v *approvalView) string {
 		kind  style
 	}{
 		{"[y] 批准一次", styleAccent},
-		{"[a] 本会话内都批准", styleAccent},
+		{"[a] " + allowSessionLabel(v.scope), styleAccent},
 		{"[n] 拒绝", styleErr},
 	}
 	parts := make([]string, 0, len(buttons))
@@ -2603,6 +2651,17 @@ func (m *Model) renderApprovalButtons(v *approvalView) string {
 		parts = append(parts, s.paint(styleMuted, btn.label))
 	}
 	return strings.Join(parts, "   ")
+}
+
+// allowSessionLabel 把 a 键的真实覆盖范围写进按钮。
+//
+// 「本会话内都批准」在放宽之前是准确的（只覆盖同一组参数），现在会按目录或
+// 子命令扩散，必须让按钮自己说清范围，否则用户以为只批了这一条。
+func allowSessionLabel(scope string) string {
+	if scope == "" {
+		return "本会话内仅此一条"
+	}
+	return "本会话内" + scope + "同类都批准"
 }
 
 // renderApprovalPanel 按审批类型渲染 diff 面板或命令面板。
