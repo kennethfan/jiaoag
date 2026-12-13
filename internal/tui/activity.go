@@ -222,6 +222,10 @@ func (m *Model) taskSummaryLine(s domain.TaskStatusPayload) string {
 		} else {
 			parts = append(parts, elapsedLabel(d))
 		}
+		// 生成速度：这是唯一有真实数据的 tok/s（输出 token / 墙钟时长）。
+		if s.OutputTok > 0 && d >= 200*time.Millisecond {
+			parts = append(parts, fmt.Sprintf("%.0f tok/s", float64(s.OutputTok)/d.Seconds()))
+		}
 	}
 	m.taskStartedAt = time.Time{}
 	line := icon + " " + label

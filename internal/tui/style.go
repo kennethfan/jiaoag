@@ -139,6 +139,15 @@ func (s styler) gutter(bg string) string {
 	return bg + " " + sgrReset
 }
 
+// orderedItem 判断行首是否是 "1. " / "12. " 这种有序列表项。
+func orderedItem(line string) bool {
+	i := 0
+	for i < len(line) && line[i] >= '0' && line[i] <= '9' {
+		i++
+	}
+	return i > 0 && i < len(line)-1 && line[i] == '.' && line[i+1] == ' '
+}
+
 // inlineMarkdown 渲染行内的 **粗体** 与 `代码`。
 //
 // 只做这两样：模型回答里最常见、且去掉标记就能显著改善可读性。标题、列表、
@@ -209,6 +218,13 @@ func (s styler) stylizeLine(line string) string {
 		return indent + out
 	case strings.HasPrefix(trimmed, "⚙"):
 		return indent + s.paint(styleMuted, trimmed)
+	case strings.HasPrefix(trimmed, "- "):
+		// 无序列表：项目符号压暗，正文走行内 markdown。
+		return indent + s.paint(styleMuted, "- ") + s.inlineMarkdown(trimmed[2:])
+	case orderedItem(trimmed):
+		// 有序列表：序号用强调色，读的时候能一眼看出步骤。
+		i := strings.Index(trimmed, ". ")
+		return indent + s.paint(styleAccent, trimmed[:i+1]) + " " + s.inlineMarkdown(trimmed[i+2:])
 	case strings.HasPrefix(trimmed, "│ "):
 		// 命令输出：整体压暗，和对话正文拉开层次。
 		return indent + s.paint(styleMuted, trimmed)

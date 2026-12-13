@@ -108,6 +108,13 @@ type Model struct {
 	sideInfo     *protocol.RuntimeInfoPayload
 	infoFetching bool
 	infoAsked    bool
+	// turnStartedAt 是本轮开始的时刻，回合头据此显示耗时；turnModel 是本轮
+	// 实际请求的模型（单次覆盖时与会话模型不同）。
+	turnStartedAt time.Time
+	turnModel     string
+	// branch 是工作区的 git 分支，只在第一次渲染时读一次 .git/HEAD。
+	branch        string
+	branchChecked bool
 	// folds 记住命令输出被折叠的尾部：点折叠行可以就地展开/收起。
 	// 按文本定位而不是记行号——对话随时会被插入、裁头，行号不成立。
 	folds []*outputFold
@@ -1723,6 +1730,13 @@ func (m *Model) handleEvent(env protocol.Envelope) tea.Cmd {
 			// 任务的模型覆盖，界面上看到的与请求里发出去的一致。
 			if start.Model != "" {
 				m.sessionModel = start.Model
+			}
+			m.turnModel = start.Model
+			if m.turnModel == "" {
+				m.turnModel = m.sessionModel
+			}
+			m.turnStartedAt = time.Now()
+			if start.Model != "" {
 				m.syncCurrentTab()
 			}
 		}
@@ -2234,6 +2248,9 @@ func (m *Model) statusLine(width int) string {
 	}
 	left := conn
 	if dir := m.abbrevWorkspace(); dir != "" {
+		if br := m.gitBranch(); br != "" {
+			dir += ":" + br
+		}
 		left += s.paint(styleFaint, " · ") + s.paint(styleMuted, dir)
 	}
 	var right []string
@@ -2263,6 +2280,17 @@ func (m *Model) statusLine(width int) string {
 	return line
 }
 
+// gitBranch 只在第一次取用时读 .git/HEAD，之后复用：工作区分支在一次会话
+// 里极少变，每帧读盘不值。
+func (m *Model) gitBranch() string {
+	if m.branchChecked {
+		return m.branch
+	}
+	m.branchChecked = true
+	m.branch = gitBranch(m.opts.Workspace)
+	return m.branch
+}
+
 // tabLine 是顶部唯一一行：单会话画标题，多会话画标签。
 func (m *Model) tabLine(width int) string {
 	strip := m.renderTabStrip(width)
@@ -2273,9 +2301,13 @@ func (m *Model) tabLine(width int) string {
 	return m.styler.band(line, bgSurfaceAlt, width)
 }
 
-// contentRows 把对话摊成视觉行，并记录每行的可复制信息。
+// buildContentRows 把对话摊成视觉行，并记录每行的可复制信息。
 //
 // width 是左栏宽度：两栏布局下不再是整屏宽度，折行必须以左栏为准。
+//
+// 这里同时负责三件"渲染期才知道"的事：回合头（每条回复前一行元信息）、
+// 代码块（围栏之后的几行换成偏暗底色）、以及去掉 role 前缀——`m.dialog`
+// 里仍是纯文本，回放、日志、复制都不依赖这些装饰。
 func (m *Model) buildContentRows(width int) ([]string, []viewLine) {
 	rows := make([]string, 0, len(m.dialog)+1)
 	meta := make([]viewLine, 0, len(m.dialog)+1)
@@ -2286,19 +2318,21 @@ func (m *Model) buildContentRows(width int) ([]string, []viewLine) {
 			present[gid] = true
 		}
 	}
-	appendRow := func(styled, plain string, prompt bool) {
+	appendRow := func(styled, plain string, prompt, code bool) {
 		for _, seg := range strings.Split(styled, "\n") {
 			for _, row := range wrapStyled(seg, width) {
 				lead := contentIndent
-				text := row
 				out := lead + row
-				if prompt {
+				switch {
+				case prompt:
 					// 用户消息整块铺底色：靠"面"区分角色，不靠前缀字符。
-					out = m.styler.band(lead+row, bgSurface, width)
+					out = m.styler.band(out, bgSurface, width)
+				case code:
+					out = m.styler.band(out, bgSurfaceAlt, width)
 				}
 				rows = append(rows, out)
 				meta = append(meta, viewLine{
-					text:       strings.TrimSuffix(text, "▏"),
+					text:       strings.TrimSuffix(stripANSI(row), "▏"),
 					group:      group,
 					abs:        len(meta),
 					selectable: true,
@@ -2308,11 +2342,30 @@ func (m *Model) buildContentRows(width int) ([]string, []viewLine) {
 				group++
 			}
 		}
-		_ = plain
 	}
+	header := m.turnHeader()
+	lastKind := ""
+	codeFence := false
 	for _, raw := range m.dialog {
 		gid, mark, line := splitToolMark(raw)
 		if mark != 0 && !m.groupLineVisible(gid, mark, present) {
+			continue
+		}
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "```") {
+			if !codeFence {
+				lang := strings.TrimSpace(strings.TrimPrefix(trimmed, "```"))
+				if lang == "" {
+					lang = "代码"
+				}
+				appendRow(m.styler.paint(styleFaint, "  "+lang), "  "+lang, false, true)
+			}
+			codeFence = !codeFence
+			continue
+		}
+		if codeFence {
+			// 代码行不上行内样式：`#`、`**` 在代码里都是语义。
+			appendRow(m.styler.paint(stylePlain, line), line, false, true)
 			continue
 		}
 		kind := blockKind(line)
@@ -2320,25 +2373,52 @@ func (m *Model) buildContentRows(width int) ([]string, []viewLine) {
 			// 用户消息靠底色成块，不再需要 "› " 前缀；留着等于用字符猜角色。
 			line = strings.TrimPrefix(line, "› ")
 		}
-		appendRow(m.styler.stylizeLine(line), line, kind == "prompt")
+		if kind == "assistant" {
+			if lastKind != "assistant" && header != "" {
+				appendRow(header, "", false, false)
+			}
+			line = strings.TrimPrefix(line, "jiaoag: ")
+		}
+		appendRow(m.styler.stylizeLine(line), line, kind == "prompt", false)
+		if kind != "" {
+			lastKind = kind
+		}
 	}
-	m.appendThought(func(styled string) { appendRow(styled, "", false) })
+	m.appendThought(func(styled string) { appendRow(styled, "", false, false) })
 	if m.stream != "" {
+		if lastKind != "assistant" && header != "" {
+			appendRow(header, "", false, false)
+		}
 		parts := strings.Split(m.stream, "\n")
 		for i, part := range parts {
-			var line string
-			if i == 0 {
-				line = m.styler.paint(styleStrong, "jiaoag") + m.styler.paint(styleMuted, ": ") + part
-			} else {
-				line = "  " + part
-			}
+			line := part
 			if i == len(parts)-1 && m.cancelable() {
 				line += m.styler.paint(styleAccent, "▏")
 			}
-			appendRow(line, part, false)
+			appendRow(line, part, false, false)
 		}
 	}
 	return rows, meta
+}
+
+// turnHeader 是一条回复前的元信息行：谁在答、用什么模型、跑了多久。
+//
+// 只回答「这条回答是怎么来的」；token、上下文在右栏与终态摘要里。
+func (m *Model) turnHeader() string {
+	s := m.styler
+	parts := []string{s.paint(styleStrong, "jiaoag")}
+	if m.turnModel != "" {
+		parts = append(parts, s.paint(styleMuted, m.turnModel))
+	} else if m.sessionModel != "" {
+		parts = append(parts, s.paint(styleMuted, m.sessionModel))
+	}
+	if m.sessionProvider != "" {
+		parts = append(parts, s.paint(styleMuted, m.sessionProvider))
+	}
+	if !m.turnStartedAt.IsZero() {
+		parts = append(parts, s.paint(styleFaint, elapsedLabel(time.Since(m.turnStartedAt))))
+	}
+	return strings.Join(parts, s.paint(styleFaint, " · "))
 }
 
 // windowContent 在全屏模式下按视口开窗，并保证恰好 avail 行。
