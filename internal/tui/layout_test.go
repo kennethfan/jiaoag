@@ -230,10 +230,11 @@ func TestFullscreenPadsShortContentToBottom(t *testing.T) {
 	if len(lines) != 20 {
 		t.Fatalf("短内容也应渲染满 20 行，实际 %d：\n%s", len(lines), view)
 	}
-	if lines[0] != "只有两行" {
+	// 内容区左右各留一列内边距，空行也会被底色补成空格，所以按 TrimSpace 比较。
+	if strings.TrimSpace(lines[0]) != "只有两行" {
 		t.Fatalf("首行应是第一条历史：%q", lines[0])
 	}
-	if lines[2] != "" {
+	if strings.TrimSpace(lines[2]) != "" {
 		t.Fatalf("历史之后应补空行，实际 %q", lines[2])
 	}
 	last := lines[len(lines)-1]

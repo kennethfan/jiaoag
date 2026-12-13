@@ -1884,9 +1884,12 @@ func (m *Model) View() tea.View {
 	// 的可见行数也就稳定。
 	// 标签行在顶部：它回答「这个窗口里开着哪几条会话」，属于导航而不是
 	// 底部状态。放顶部还有个实际好处——内容区滚动时标签不动，始终可见。
-	top := make([]string, 0, 1)
+	top := make([]string, 0, 2)
 	if strip := m.renderTabStrip(width); strip != "" {
 		top = append(top, strip)
+		// 头部再补一条横线：只有底部一条线时整屏看不出边界，像一坨悬浮文本。
+		// 上下两条线把「头部 / 内容 / 输入 + 状态」三段分开。
+		top = append(top, m.styler.paint(styleMuted, strings.Repeat("-", width)))
 	}
 	dock := make([]string, 0, dockRows)
 	dock = append(dock, m.styler.paint(styleMuted, strings.Repeat("-", width)))
