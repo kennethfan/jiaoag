@@ -84,6 +84,12 @@ func (m *Model) sidebarLines(width int) []string {
 		if n := len(m.queue); n > 0 {
 			kv("排队", s.paint(styleWarn, fmt.Sprintf("%d", n)))
 		}
+		if m.costKnown {
+			kv("花费", formatUSD(m.costUSD))
+			if p, ok := m.priceFor(m.sessionProvider); ok {
+				kv("计价", s.paint(styleMuted, fmt.Sprintf("%.2f / %.2f 每 M", p.InputPerMTok, p.OutputPerMTok)))
+			}
+		}
 		if m.forcedModel != "" {
 			kv("下一条", s.paint(styleWarn, truncateDisplay(m.forcedModel, room-6)))
 		}

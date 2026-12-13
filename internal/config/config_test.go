@@ -532,6 +532,40 @@ func TestProviderModelsParsed(t *testing.T) {
 	}
 }
 
+func TestProviderPricingParsedAndValidated(t *testing.T) {
+	yaml := strings.Replace(minimalYAML, "    api_key: k",
+		"    api_key: k\n    pricing:\n      input_per_mtok: 0.5\n      output_per_mtok: 1.5", 1)
+	cfg, err := Load(writeTemp(t, yaml))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if err := cfg.ValidateServer(); err != nil {
+		t.Fatalf("ValidateServer: %v", err)
+	}
+	got := cfg.Providers[0].Pricing
+	if got.InputPerMTok != 0.5 || got.OutputPerMTok != 1.5 {
+		t.Fatalf("pricing = %+v", got)
+	}
+	if !got.Configured() {
+		t.Fatal("配了价格应报 Configured")
+	}
+
+	// 未配置：Configured 为 false，校验也通过（价格是可选信息）。
+	if (Pricing{}).Configured() {
+		t.Fatal("空价格不该算已配置")
+	}
+
+	bad := strings.Replace(minimalYAML, "    api_key: k",
+		"    api_key: k\n    pricing:\n      input_per_mtok: -1", 1)
+	cfg, err = Load(writeTemp(t, bad))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if err := cfg.ValidateServer(); err == nil {
+		t.Fatal("负价格应报错")
+	}
+}
+
 func TestPromptCacheDefaultsAndValidation(t *testing.T) {
 	// 不配视为开启：OpenAI 兼容网关由服务端自动做前缀缓存，Anthropic 需要
 	// 显式断点，默认打开才对两家都合理。

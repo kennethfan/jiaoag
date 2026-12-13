@@ -138,6 +138,11 @@ providers:
     # models:
     #   - deepseek-chat
     #   - deepseek-reasoner
+    # 单价（美元 / 百万 token）：只用于界面估算花费，不参与路由与限额。
+    # 不填就不显示花费；网关免费额度填 0（显示 $0.00，表示确实不花钱）。
+    # pricing:
+    #   input_per_mtok: 0.5
+    #   output_per_mtok: 1.5
     # 提示缓存：anthropic 会在 system 与最后一个工具上打断点（ADR-0061）；
     # OpenAI 兼容端点由服务端自动做前缀缓存，这个开关对它无效。默认开，
     # 代理网关拒收 cache_control 字段时写 false。

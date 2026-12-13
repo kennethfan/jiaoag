@@ -193,6 +193,17 @@ func isTerminalStatus(status string) bool {
 	return false
 }
 
+// shortElapsed 是「不到一秒用毫秒、否则用 12s / 1m20s」的统一写法。
+//
+// 回合头与终态摘要都用它：一律显示 0s 会让「几乎瞬间完成」和「没计时」
+// 看起来一样。
+func shortElapsed(d time.Duration) string {
+	if d < time.Second {
+		return fmt.Sprintf("%dms", d.Milliseconds())
+	}
+	return elapsedLabel(d)
+}
+
 // taskSummaryLine 是任务终态的一行小结：轮数、输入/输出 token、总耗时。
 //
 // 状态栏只有合计 token，且任务结束后就归零重来；这行留在对话里，回看时
@@ -215,13 +226,8 @@ func (m *Model) taskSummaryLine(s domain.TaskStatusPayload) string {
 			humanTokens(s.PromptTok), humanTokens(s.OutputTok)))
 	}
 	if !m.taskStartedAt.IsZero() {
-		// 一秒内完成的任务很多：统一显示 "0s" 会让人以为没记录时间。
 		d := time.Since(m.taskStartedAt)
-		if d < time.Second {
-			parts = append(parts, fmt.Sprintf("%dms", d.Milliseconds()))
-		} else {
-			parts = append(parts, elapsedLabel(d))
-		}
+		parts = append(parts, shortElapsed(d))
 		// 生成速度：这是唯一有真实数据的 tok/s（输出 token / 墙钟时长）。
 		if s.OutputTok > 0 && d >= 200*time.Millisecond {
 			parts = append(parts, fmt.Sprintf("%.0f tok/s", float64(s.OutputTok)/d.Seconds()))

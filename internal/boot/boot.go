@@ -811,6 +811,23 @@ func approvalSecret(cfg *config.Config) ([]byte, error) {
 	return []byte(value), nil
 }
 
+// providerPrices 把配置里的单价译成协议结构。只带配了价的供应商：没配价的
+// 项让界面显示「未配置」而不是 $0.00——后者会被当成免费。
+func providerPrices(cfg *config.Config) []protocol.ProviderPrice {
+	out := make([]protocol.ProviderPrice, 0, len(cfg.Providers))
+	for _, p := range cfg.Providers {
+		if !p.Pricing.Configured() {
+			continue
+		}
+		out = append(out, protocol.ProviderPrice{
+			Name:          p.Name,
+			InputPerMTok:  p.Pricing.InputPerMTok,
+			OutputPerMTok: p.Pricing.OutputPerMTok,
+		})
+	}
+	return out
+}
+
 // describeRuntime 汇总这台运行时的行为边界，供 TUI 的 /status 展示。
 //
 // 这里刻意只做只读的静态描述：策略版本与后端在装配时定死，工具数量按当前
@@ -837,6 +854,8 @@ func describeRuntime(cfg *config.Config, kind, runtimeID string, ruleset *perm.R
 		MaxConcurrentTasks:  cfg.Agent.MaxConcurrentTasks,
 		ContextBudgetTokens: cfg.Agent.ContextBudgetTokenValue(),
 		ApprovalTTL:         cfg.Agent.ApprovalTTL,
+		Providers:           providerPrices(cfg),
+		DefaultProvider:     defaultProviderName(cfg),
 		MCPServers:          len(mcpServers(cfg)),
 		Plugins:             len(pluginServers(cfg)),
 		DBPath:              cfg.Storage.DBPath,

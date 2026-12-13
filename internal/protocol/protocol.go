@@ -542,6 +542,14 @@ type ProcActionResultPayload struct {
 	Message string `json:"message,omitempty"`
 }
 
+// ProviderPrice 是一个供应商的计费单价。
+type ProviderPrice struct {
+	Name string `json:"name"`
+	// InputPerMTok / OutputPerMTok 单位是美元 / 百万 token。
+	InputPerMTok  float64 `json:"input_per_mtok"`
+	OutputPerMTok float64 `json:"output_per_mtok"`
+}
+
 // RuntimeInfoPayload 是运行时的自述：它现在受什么规则约束、命令在哪执行、
 // 写入要不要审批、预算多大、接了哪些工具来源。
 //
@@ -564,6 +572,12 @@ type RuntimeInfoPayload struct {
 	MaxConcurrentTasks  int    `json:"max_concurrent_tasks,omitempty"`
 	ContextBudgetTokens int    `json:"context_budget_tokens,omitempty"`
 	ApprovalTTL         string `json:"approval_ttl,omitempty"`
+
+	// Providers 是各供应商的计价（每百万 token，美元），DefaultProvider 是
+	// 会话没指定供应商时的那个。界面据此把 token 折算成花费——价格来自配置，
+	// 不是从响应里猜的。
+	Providers       []ProviderPrice `json:"providers,omitempty"`
+	DefaultProvider string          `json:"default_provider,omitempty"`
 
 	BuiltinTools int `json:"builtin_tools,omitempty"`
 	MCPServers   int `json:"mcp_servers,omitempty"`

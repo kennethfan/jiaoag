@@ -98,6 +98,11 @@ type Model struct {
 	procsPanel *procsPanelView
 	// statusPanel 非空表示 /status 的运行时自述面板打开（只读）。
 	statusPanel *statusPanelView
+	// costUSD 是本次运行里本会话累计的花费（美元），按 provider 配置的单价
+	// 折算；costKnown 表示会话的供应商有配价（没配就不显示，不猜）。
+	costUSD   float64
+	costKnown bool
+
 	// sideMCP 是右栏用的 MCP 连接快照：会话切换时自动拉一次（不启动进程）。
 	sideMCP       []protocol.MCPServerInfo
 	mcpFetching   bool
@@ -1693,10 +1698,16 @@ func (m *Model) handleEvent(env protocol.Envelope) tea.Cmd {
 			if s.PromptTok+s.OutputTok > 0 {
 				m.tokens = s.PromptTok + s.OutputTok
 			}
+
 			// 终态补一行用量摘要：轮数、输入/输出 token、总耗时。状态栏只
 			// 有合计 token，回答「这一趟花了多少、跑了多久」还得翻日志。
-			if isTerminalStatus(string(s.To)) && (tid == m.runTaskID || m.runTaskID == "") {
-				m.appendLine(m.taskSummaryLine(s))
+			if isTerminalStatus(string(s.To)) {
+				// 累计 token 只在终态是"整趟的量"，这里折一次价；中途每个状态
+				// 都加会把同一次用量重复计费。
+				m.addTaskCost(s.PromptTok, s.OutputTok)
+				if tid == m.runTaskID || m.runTaskID == "" {
+					m.appendLine(m.taskSummaryLine(s))
+				}
 			}
 		}
 		// 状态迁移（running → completed）这种机器语言只在中间态有用；
@@ -2416,7 +2427,7 @@ func (m *Model) turnHeader() string {
 		parts = append(parts, s.paint(styleMuted, m.sessionProvider))
 	}
 	if !m.turnStartedAt.IsZero() {
-		parts = append(parts, s.paint(styleFaint, elapsedLabel(time.Since(m.turnStartedAt))))
+		parts = append(parts, s.paint(styleFaint, shortElapsed(time.Since(m.turnStartedAt))))
 	}
 	return strings.Join(parts, s.paint(styleFaint, " · "))
 }
@@ -2934,6 +2945,7 @@ func (m *Model) resetView() {
 	m.statusPanel = nil
 	m.sessionsPanel = nil
 	m.round, m.tokens = 0, 0
+	m.costUSD, m.costKnown = 0, false
 	m.contextTokens, m.contextBudget = 0, 0
 	m.localLines, m.localOmitted = 0, 0
 	m.completionSel, m.completionHidden = 0, false

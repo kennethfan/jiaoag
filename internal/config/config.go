@@ -640,6 +640,10 @@ type Provider struct {
 	TimeoutSeconds *int `yaml:"timeout_seconds"`
 	MaxRetries     *int `yaml:"max_retries"`
 
+	// Pricing 是每百万 token 的单价（美元）。它只用于界面估算花费，不参与
+	// 路由或限额；不填则不显示花费——猜一个数字比不显示更糟。
+	Pricing Pricing `yaml:"pricing"`
+
 	// RPM 是每分钟请求数上限；0 表示不限。超出的请求会等待而不是失败，
 	// 避免把 429 的重试放大成雪崩。
 	RPM int `yaml:"rpm"`
@@ -650,6 +654,22 @@ type Provider struct {
 	// 未配置视为开启；代理网关拒收未知字段时设为 false。
 	// OpenAI 兼容协议的前缀缓存由服务端自动完成，这个开关对它没有影响。
 	PromptCache *bool `yaml:"prompt_cache"`
+}
+
+// Pricing 是模型计费单价，单位是美元 / 百万 token。
+//
+// 不同供应商、甚至同一供应商的不同模型价格差一个数量级，所以按 provider
+// 配置；网关的免费额度就填 0（界面显示 $0.00 而不是隐藏，代表"确实不花钱"）。
+type Pricing struct {
+	// InputPerMTok 是输入（prompt）token 单价。
+	InputPerMTok float64 `yaml:"input_per_mtok"`
+	// OutputPerMTok 是输出（completion）token 单价。
+	OutputPerMTok float64 `yaml:"output_per_mtok"`
+}
+
+// Configured 报告是否配了价格：两者都为 0 视为未配置。
+func (p Pricing) Configured() bool {
+	return p.InputPerMTok != 0 || p.OutputPerMTok != 0
 }
 
 // PromptCacheEnabled 报告是否发送 Anthropic 的 cache_control 断点。
@@ -1157,6 +1177,9 @@ func (c *Config) ValidateServer() error {
 		}
 		if p.BaseURL == "" {
 			return fmt.Errorf("%s.base_url 不能为空", prefix)
+		}
+		if p.Pricing.InputPerMTok < 0 || p.Pricing.OutputPerMTok < 0 {
+			return fmt.Errorf("%s.pricing 不能为负数", prefix)
 		}
 		if p.Model == "" {
 			return fmt.Errorf("%s.model 不能为空", prefix)
