@@ -2,379 +2,574 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>jiaoag TUI · 视觉设计稿 v2（状态栏置底）</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>jiaoag TUI · 视觉设计稿 v4</title>
 <style>
-  :root {
-    --bg: #0d1117;
-    --line: #222a35;
-    --fg: #e6e6e6;
-    --muted: #7f848e;
-    --accent: #56b6c2;
-    --ok: #98c379;
-    --warn: #e5c07b;
-    --err: #e06c75;
-    --add: rgba(152, 195, 121, 0.14);
-    --del: rgba(224, 108, 117, 0.14);
-    --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "PingFang SC", "Noto Sans Mono CJK SC", monospace;
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; padding: 40px 24px 64px; background: #07090d; color: #c9d1d9;
-         font-family: var(--mono); font-size: 14px; line-height: 1.55; }
-  .page { max-width: 1180px; margin: 0 auto; }
-  h1 { font-size: 20px; color: #f0f6fc; margin: 0 0 6px; }
-  .sub { color: var(--muted); font-size: 13px; margin-bottom: 34px; }
-  h2 { font-size: 13px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
-       color: var(--muted); margin: 38px 0 12px; }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
-  @media (max-width: 1000px) { .grid2 { grid-template-columns: 1fr; } }
+:root{
+  --paper:#08090a; --card:#0d0f11; --hair:#191c20; --hair2:#23272d;
+  --ink:#e9eaec; --ink2:#b3b7bc; --ink3:#85898f; --ink4:#5f6368;
+  --green:#7fd08a; --red:#e0707a;
+  --mono:"JetBrains Mono","SFMono-Regular",ui-monospace,Menlo,Consolas,"PingFang SC",monospace;
+  --serif:"Iowan Old Style","Hoefler Text","Songti SC",Georgia,serif;
+  --sans:"PingFang SC","Helvetica Neue","Segoe UI",Roboto,sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink2);font-family:var(--sans);font-size:14px;
+     line-height:1.7;background-image:
+      radial-gradient(1100px 520px at 8% -10%,rgba(127,208,138,.05),transparent 60%),
+      radial-gradient(900px 460px at 100% 0%,rgba(224,112,122,.035),transparent 55%);}
+.page{max-width:1440px;margin:0 auto;padding:72px 32px 120px}
+a{color:var(--ink);text-decoration:none;border-bottom:1px solid var(--hair2)}
+a:hover{border-color:var(--green)}
 
-  .term { background: var(--bg); border: 1px solid var(--line); border-radius: 10px;
-          overflow: hidden; box-shadow: 0 18px 40px rgba(0,0,0,.45);
-          display: flex; flex-direction: column; }
-  .chrome { display: flex; align-items: center; gap: 8px; padding: 9px 12px;
-            background: #161b22; border-bottom: 1px solid var(--line); }
-  .dot { width: 11px; height: 11px; border-radius: 50%; }
-  .dot.r { background: #ff5f57; } .dot.y { background: #febc2e; } .dot.g { background: #28c840; }
-  .chrome .name { margin-left: 8px; color: var(--muted); font-size: 12px; }
+.mast{border-bottom:1px solid var(--hair);padding-bottom:34px}
+.eyebrow{font-family:var(--mono);font-size:11px;letter-spacing:.22em;text-transform:uppercase;
+         color:var(--ink4);display:flex;gap:14px;align-items:center}
+.eyebrow i{display:inline-block;width:26px;height:1px;background:var(--hair2)}
+h1{font-family:var(--serif);font-weight:400;font-size:clamp(38px,5vw,60px);line-height:1.06;
+   color:#f5f6f7;margin:22px 0 0;letter-spacing:-.015em}
+h1 em{font-style:italic;color:#cfd3d8}
+.lede{max-width:66ch;font-size:15.5px;color:var(--ink3);margin:20px 0 0}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:26px}
+.chip{font-family:var(--mono);font-size:11.5px;color:var(--ink3);border:1px solid var(--hair2);
+      border-radius:999px;padding:4px 12px}
+.chip b{color:var(--ink);font-weight:600}
 
-  /* 内容区（会增长 / 可滚动） */
-  .content { padding: 12px 14px 4px; flex: 1 1 auto; }
-  .conv { white-space: normal; }
-  .turn { display: grid; grid-template-columns: 5.5ch 1fr; white-space: pre-wrap; }
-  .turn + .turn { margin-top: 2px; }
-  .who { color: var(--muted); font-size: 13px; }
-  .who.you { color: var(--accent); }
-  .who.ai { color: var(--fg); }
-  .body { color: #d5dbe2; }
-  .tool { display: grid; grid-template-columns: 5.5ch 1fr auto; gap: 10px; align-items: baseline;
-          color: var(--muted); font-size: 13px; padding: 1px 0; }
-  .tool .name { color: #c9d1d9; }
-  .tool .meta { color: var(--muted); white-space: nowrap; }
-  .tool .okmark { color: var(--ok); }
-  .tool .warnmark { color: var(--warn); }
-  code { background: #1b212b; border-radius: 3px; padding: 0 4px; color: #e5c07b; }
-  .caret { display: inline-block; width: .6ch; height: 1em; background: var(--accent);
-           vertical-align: -2px; animation: blink 1.1s steps(1) infinite; }
-  @keyframes blink { 50% { opacity: 0; } }
+.index{display:flex;flex-wrap:wrap;gap:22px;padding:18px 0;border-bottom:1px solid var(--hair);
+       font-family:var(--mono);font-size:12px;color:var(--ink4)}
+.index a{border:0;color:var(--ink3)} .index a:hover{color:var(--green)}
 
-  /* 底部区：输入 + 状态栏 + 提示，钉在框底 */
-  .dock { border-top: 1px solid var(--line); background: #0a0e14; }
-  .inputrow { display: flex; gap: 10px; align-items: baseline; padding: 10px 14px 8px; }
-  .prompt { color: var(--accent); }
-  .typed { color: var(--fg); }
-  .ph { color: #4b535f; }
-  .statusbar { display: flex; flex-wrap: wrap; gap: 14px; align-items: baseline;
-               padding: 5px 14px; background: #141a23; border-top: 1px solid var(--line);
-               border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--muted); }
-  .statusbar .left { display: flex; gap: 14px; align-items: baseline; }
-  .statusbar .right { margin-left: auto; display: flex; gap: 14px; align-items: baseline; }
-  .on { color: var(--ok); } .off { color: var(--err); }
-  .model { color: var(--accent); }
-  .cwd { color: #c9d1d9; }
-  .cwd::before { content: "⌂ "; color: #4b535f; }
-  .root { color: var(--muted); }
-  .root::before { content: "↳ "; color: #39414d; }
-  .warnk { color: var(--warn); }
-  .chip { display: inline-block; padding: 0 7px; border-radius: 4px; font-size: 12px; line-height: 1.6; }
-  .chip.run  { background: rgba(86,182,194,.14); color: var(--accent); }
-  .chip.wait { background: rgba(229,192,123,.16); color: var(--warn); }
-  .chip.done { background: rgba(152,195,121,.14); color: var(--ok); }
-  .chip.fail { background: rgba(224,108,117,.14); color: var(--err); }
-  .chip.ghost{ background: #1b212b; color: var(--muted); }
-  .hints { padding: 5px 14px 7px; color: var(--muted); font-size: 12.5px; }
-  .hintline { color: var(--muted); font-size: 12.5px; margin-left: 6px; }
-  .hintline b, .hintline .k { color: var(--accent); font-weight: 600; }
-  .hints b { color: #c9d1d9; font-weight: 600; }
-  .hints .k { color: var(--accent); }
-  .hints .sep { color: #39414d; padding: 0 6px; }
+.decisions{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--hair);
+           margin:44px 0 0;border:1px solid var(--hair)}
+.dec{background:var(--card);padding:24px 22px 22px}
+.dec .n{font-family:var(--mono);font-size:11px;color:var(--green);letter-spacing:.14em}
+.dec h3{font-family:var(--serif);font-size:21px;font-weight:400;color:#eef1f5;margin:10px 0;line-height:1.3}
+.dec p{margin:0;font-size:13px;color:var(--ink3);line-height:1.75}
+.dec p b{color:var(--ink)}
+.dec .why{display:block;margin-top:14px;font-family:var(--mono);font-size:11px;color:var(--ink4)}
 
-  /* 面板卡片 */
-  .card { margin: 6px 14px 12px; border: 1px solid #2b3441; border-radius: 8px; overflow: hidden; }
-  .card.tone-warn { border-color: rgba(229,192,123,.45); }
-  .card.tone-accent { border-color: rgba(86,182,194,.45); }
-  .cardhead { display: flex; justify-content: space-between; padding: 7px 12px;
-              background: #141a23; border-bottom: 1px solid #222a35; font-size: 13px; }
-  .cardhead .t { color: var(--accent); }
-  .cardhead .t.warn { color: var(--warn); }
-  .cardhead .c { color: var(--muted); }
-  .cardbody { padding: 8px 0; font-size: 13px; }
-  .row { display: grid; grid-template-columns: 3ch 1fr auto; gap: 8px; padding: 1px 12px; white-space: pre-wrap; }
-  .row.sel { background: #1a2230; }
-  .row .mk { color: var(--accent); }
-  .row .n { color: #c9d1d9; }
-  .row .meta { color: var(--muted); }
-  .row.dim { color: var(--muted); }
-  .cardfoot { padding: 6px 12px 8px; border-top: 1px solid #222a35; color: var(--muted); font-size: 12.5px; }
-  .cardfoot .k { color: var(--accent); }
-  .buttons { display: flex; gap: 8px; padding: 10px 12px 4px; }
-  .btn { flex: 0 0 auto; border: 1px solid #2b3441; border-radius: 6px; padding: 4px 14px;
-         color: #c9d1d9; font-size: 13px; display: flex; gap: 8px; align-items: baseline; }
-  .btn .kbdhint { color: #4b535f; font-size: 11.5px; }
-  .btn.sel { border-color: var(--accent); background: rgba(86,182,194,.14); color: #e6f6f8; }
-  .btn.sel .kbdhint { color: var(--accent); }
-  .btn.danger.sel { border-color: var(--err); background: rgba(224,108,117,.14); color: #ffd9dc; }
-  .btn.danger.sel .kbdhint { color: var(--err); }
-  .btnrow-note { padding: 0 12px 8px; color: #4b535f; font-size: 12px; }
-  .diff { padding: 6px 0; font-size: 12.5px; }
-  .dl { padding: 0 12px; white-space: pre; }
-  .dl.add { background: var(--add); color: #b8e0a0; }
-  .dl.del { background: var(--del); color: #f0a8ae; }
-  .dl.hunk { color: var(--accent); background: #141a23; }
-  .dl.ctx { color: #8b949e; }
-  .keys { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 2px 24px; padding: 8px 14px; font-size: 13px; }
-  .keys div { display: flex; gap: 10px; }
-  .keys kbd { color: var(--accent); min-width: 8ch; }
-  .keys span { color: #c9d1d9; }
+.bars{margin:34px 0 0;padding:22px 24px;border:1px solid var(--hair);background:var(--card)}
+.bars h4{margin:0 0 16px;font-family:var(--mono);font-size:11px;letter-spacing:.16em;
+         text-transform:uppercase;color:var(--ink4);font-weight:500}
+.barrow{display:flex;align-items:center;gap:16px;margin-bottom:10px}
+.barlabel{font-family:var(--mono);font-size:11px;color:var(--ink4);width:130px;flex:0 0 auto}
+.legend{margin:14px 0 0;padding-top:12px;border-top:1px solid var(--hair);
+        font-size:11.5px;color:var(--ink4);line-height:1.7}
+.bar{display:flex;flex:1;height:26px;gap:1px}
+.seg{display:flex;align-items:center;justify-content:center;font-family:var(--mono);
+     font-size:10.5px;border-radius:2px;overflow:hidden;white-space:nowrap}
+.seg i{font-style:normal;opacity:.85} .seg b{font-weight:500;margin-left:4px;opacity:.55}
+.seg.before{background:#2a2023;color:#c9a8ac}
+.seg.after{background:#1b2b1f;color:#a7d3ae}
+.seg.empty{background:#14171a;color:#565b61;justify-content:flex-end;padding-right:10px}
 
-  .palette { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
-  .sw { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #0b0f15; }
-  .sw .c { height: 30px; }
-  .sw .l { padding: 6px 9px; font-size: 12px; color: var(--muted); }
-  .sw .l b { color: #c9d1d9; display: block; font-weight: 600; }
-  .note { color: var(--muted); font-size: 12.5px; line-height: 1.8; }
-  .note li { margin-bottom: 4px; }
-  .note code { font-size: 12px; }
-  .before { opacity: .75; }
-  .tagline { color: var(--muted); font-size: 12.5px; margin-top: 8px; }
+.screen{margin-top:88px;padding-top:8px}
+.sechead{display:flex;align-items:baseline;gap:16px;border-bottom:1px solid var(--hair);
+         padding-bottom:12px;flex-wrap:wrap}
+.sechead .num{font-family:var(--mono);font-size:12px;color:var(--green);letter-spacing:.08em}
+.sechead h2{font-family:var(--serif);font-weight:400;font-size:28px;color:#eef1f5;margin:0;line-height:1.1}
+.dims{font-family:var(--mono);font-size:11.5px;color:var(--ink3);border:1px solid var(--hair2);
+      border-radius:3px;padding:2px 8px}
+.check{margin-left:auto;font-family:var(--mono);font-size:11px;color:#6f9a76}
+.seclede{max-width:82ch;color:var(--ink3);font-size:13.5px;margin:16px 0 22px}
+.after{margin:22px 0 0;padding:0;list-style:none;display:grid;gap:8px;max-width:96ch}
+.after li{position:relative;padding-left:20px;font-size:13px;color:var(--ink3);line-height:1.75}
+.after li:before{content:"+";position:absolute;left:2px;color:var(--ink4);font-family:var(--mono)}
+.after code,.seclede code,.dec code,.note-box code{font-family:var(--mono);font-size:12px;
+  color:#dfe3e7;background:#17191d;border:1px solid #23262c;border-radius:3px;padding:0 4px}
+
+.frame{display:flex;flex-direction:column;background:#0b0b0c;border:1px solid #1b1e22;
+       border-radius:10px;padding:14px 16px 14px 8px;overflow-x:auto;
+       box-shadow:0 30px 60px -34px rgba(0,0,0,.9), inset 0 1px 0 rgba(255,255,255,.02)}
+.r{display:flex;align-items:flex-start;flex:0 0 auto}
+.ln{font-family:var(--mono);font-size:10px;line-height:1.72;color:#3c4249;text-align:right;
+    width:3ch;padding-right:6px;flex:0 0 auto;user-select:none}
+.tx{font-family:var(--mono);font-size:11.5px;line-height:1.72;white-space:pre;color:#e8e8e8;
+    flex:0 0 calc(var(--w) * 1ch);height:calc(11.5px * 1.72)}
+.nt{font-family:var(--mono);font-size:10px;line-height:1.98;color:#5a5f65;white-space:nowrap;
+    padding-left:20px;margin-left:16px;border-left:1px dashed #1d2024;
+    flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.w1{display:inline-block;width:1ch;overflow:hidden;vertical-align:top}
+.w2{display:inline-block;width:2ch;overflow:hidden;vertical-align:top}
+
+.c-t{color:#e8e8e8}
+.c-s{color:#ffffff;font-weight:700}
+.c-m{color:#9a9da3}
+.c-f{color:#6b6f76}
+.c-k{color:#e8e8e8}
+.c-o{color:#7fd08a}
+.c-w{color:#d6b06a}
+.c-e{color:#e0707a}
+.c-a{color:#9fdca6}
+.c-d{color:#f0a6ad}
+.c-cur{background:#d8d8d8}
+.c-rail{background:#191a1e}
+.c-ubg{background:#191a1e}
+.c-ub{background:#6f757d}
+.c-cbg{background:#191a1e}
+.c-bdc{color:#2c2f36}
+.c-bbar{background:#4b515b}
+.c-bb{background:#4b515b}
+.c-sb{background:#2c2f36}
+.c-rail,.c-ubg,.c-cbg,.c-sb,.c-ub,.c-bbar,.c-W,.c-ab,.c-cur,
+.c-pb,.c-palt,.c-padd,.c-pdel{display:inline-block;height:calc(11.5px*1.72);vertical-align:top}
+.c-pb{background:#191a1e}
+.c-palt{background:#232529}
+.c-padd{background:#12201a}
+.c-pdel{background:#241417}
+.c-ab{background:#3a3f47}
+.c-W{background:#d6b06a}
+
+.palette{display:grid;grid-template-columns:repeat(auto-fill,minmax(238px,1fr));gap:1px;
+         background:var(--hair);border:1px solid var(--hair);margin-top:8px}
+.sw{background:var(--card);display:flex;flex-direction:column}
+.swc{height:54px;position:relative;border-bottom:1px solid var(--hair)}
+.swl{position:absolute;right:8px;bottom:6px;width:34px;height:14px;border-radius:2px;
+     border:1px solid rgba(0,0,0,.4);box-shadow:0 0 0 1px rgba(255,255,255,.06)}
+.swb{padding:12px 14px 16px}
+.swn{font-family:var(--mono);font-size:12.5px;color:#eef1f5}
+.swv{font-family:var(--mono);font-size:10.5px;color:var(--ink4);margin-top:2px}
+.swv b{color:var(--ink3);font-weight:500}
+.swu{font-size:12px;color:var(--ink3);margin-top:8px;line-height:1.6}
+.swlt{font-family:var(--mono);font-size:10px;color:#4f555a;margin-top:8px}
+
+table{width:100%;border-collapse:collapse;margin-top:8px;font-size:12.5px}
+th{text-align:left;font-family:var(--mono);font-size:10.5px;letter-spacing:.12em;
+   text-transform:uppercase;color:var(--ink4);font-weight:500;
+   border-bottom:1px solid var(--hair2);padding:10px 12px}
+td{padding:9px 12px;border-bottom:1px solid var(--hair);color:var(--ink3);vertical-align:top}
+td code{font-family:var(--mono);font-size:12px;color:#dfe3e7}
+td:nth-child(2),td:nth-child(3),td:nth-child(5){font-family:var(--mono);font-size:11.5px;
+   color:var(--ink4);white-space:nowrap}
+
+.subhead{font-family:var(--mono);font-size:11px;letter-spacing:.16em;text-transform:uppercase;
+         color:var(--ink4);margin:48px 0 6px;font-weight:500}
+.subhead + p{margin:0 0 14px;color:var(--ink3);font-size:13px;max-width:88ch}
+
+.scale{display:grid;grid-template-columns:132px 104px 1fr;margin-top:10px;font-size:12.5px;
+       border-top:1px solid var(--hair)}
+.scale div{padding:11px 12px;border-bottom:1px solid var(--hair)}
+.scale .k{font-family:var(--mono);font-size:11.5px;color:#dfe3e7}
+.scale .v{font-family:var(--mono);font-size:11.5px;color:var(--ink4)}
+.scale .d{color:var(--ink3)}
+
+.plan{margin-top:14px;border-left:1px solid var(--hair2)}
+.step{display:grid;grid-template-columns:150px 1fr;gap:22px;padding:16px 0 16px 22px;
+      border-bottom:1px solid var(--hair);position:relative}
+.step:before{content:"";position:absolute;left:-4px;top:24px;width:7px;height:7px;border-radius:50%;
+             background:var(--green);box-shadow:0 0 0 3px var(--paper)}
+.when{font-family:var(--mono);font-size:11px;color:var(--green);letter-spacing:.06em;padding-top:2px}
+.step b{color:#eef1f5;font-weight:600;font-size:13.5px}
+.step p{margin:6px 0 0;font-size:12.5px;color:var(--ink3);line-height:1.7}
+
+.note-box{margin-top:18px;border:1px solid var(--hair);border-left:2px solid var(--green);
+          background:var(--card);padding:14px 18px;font-size:12.5px;color:var(--ink3);max-width:100ch}
+.note-box b{color:#eef1f5}
+footer{margin-top:96px;border-top:1px solid var(--hair);padding-top:24px;
+       font-family:var(--mono);font-size:11px;color:#4f555a;
+       display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
+
+@media(max-width:1200px){
+  .decisions{grid-template-columns:1fr}
+  .nt{display:none}
+  .page{padding:48px 20px 80px}
+}
 </style>
 </head>
 <body>
 <div class="page">
-  <h1>jiaoag TUI · 视觉设计稿 v2</h1>
-  <div class="sub">状态栏按惯例放到底部，输入行紧贴它上面（中间不再夹分隔线），键位提示并进状态栏右侧。顶部不占用任何常驻行。</div>
 
-  <h2>1 · 运行中（标准 100 列）</h2>
-  <div class="term">
-    <div class="chrome"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span class="name">jiaoag — ~/code/api</span></div>
-
-    <div class="content">
-      <div class="conv">
-        <div class="turn"><div class="who you">你</div><div class="body">把 stats.Sum 的循环边界修掉，再补一个空切片用例。</div></div>
-        <div class="tool"><div class="who">⚙</div><div><span class="name">read_file</span>  stats/stats.go</div><div class="meta">12 ms <span class="okmark">✓</span></div></div>
-        <div class="tool"><div class="who">⚙</div><div><span class="name">grep</span>  len(nums)  <span style="color:#39414d">·</span>  3 处</div><div class="meta">8 ms <span class="okmark">✓</span></div></div>
-        <div class="tool"><div class="who">⚙</div><div><span class="name">edit_file</span>  stats/stats.go</div><div class="meta">已批准（一次） <span class="okmark">✓</span></div></div>
-        <div class="turn" style="margin-top:6px"><div class="who ai">jiaoag</div><div class="body">修好了：循环改回 <code>i &lt; len(nums)</code>，空切片时不再漏掉最后一个元素。顺便补了 <code>TestSumEmpty</code>。<span class="caret"></span></div></div>
-      </div>
-    </div>
-
-    <div class="dock">
-      <div class="inputrow"><span class="prompt">›</span><span class="ph">输入任务，或 /help</span></div>
-      <div class="statusbar">
-        <div class="left">
-          <span><span class="on">●</span> 已连接</span>
-          <span class="cwd">~/code/api</span>
-          <span><span class="chip run">运行中</span></span>
-          <span>tsk_7a408a</span>
-          <span>第 3 轮</span>
-          <span>排队 1</span>
-          <span class="root">lib</span>
-        </div>
-        <div class="right"><span class="hintline"><span class="k">enter</span> 发送<span class="sep">·</span><span class="k">esc</span> 取消<span class="sep">·</span><span class="k">?</span> 键位<span class="sep">·</span><span class="k">ctrl+q</span> 队列</span></div>
-          <span class="model">agnes/agnes-3.0-flash</span>
-          <span>12.4k / 32k tok</span>
-        </div>
-      </div>
-    </div>
+<header class="mast">
+  <div class="eyebrow"><i></i><span>jiaoag · internal/tui · 设计稿 v4</span></div>
+  <h1>把终端界面做成一扇<em>窗</em></h1>
+  <p class="lede">按 opencode 真实截图重做：左栏是对话与 composer，右栏常驻「这个 agent 现在是什么」。
+  近黑背景、白正文、灰次要、绿只给成功与路径、红只给失败与不可用——彩色面积不超过屏幕的 5%。</p>
+  <div class="chips">
+    <span class="chip">帧高 <b>恒等于终端高</b></span>
+    <span class="chip">chrome <b>4 行</b>（80 列）</span>
+    <span class="chip">侧栏 <b>≥120 列</b></span>
+    <span class="chip">工具 <b>1 行计数</b></span>
+    <span class="chip">无 <b>box-drawing</b></span>
+    <span class="chip">数据仍是 <b>[]string</b></span>
   </div>
-  <div class="tagline">版本号不再占第一行——它只在启动问候与 <code>?</code> 面板里出现。工作目录与当前附加根都在状态栏：<code>⌂ ~/code/api</code> 是会话根，<code>↳ lib</code> 表示这轮工具带 <code>root: lib</code>。</div>
+</header>
 
-  <h2>2 · 等待审批（模态卡片 + 状态栏转 warn 色）</h2>
-  <div class="term">
-    <div class="chrome"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span class="name">jiaoag — 等待裁决</span></div>
+<nav class="index">
+  <a href="#s-idle">01 空闲态</a>
+  <a href="#s-run">02 运行中</a>
+  <a href="#s-approval">03 审批</a>
+  <a href="#s-status">04 /status</a>
+  <a href="#s-narrow">05 80×24</a>
+  <a href="#s-anatomy">06 规范</a>
+  <span>·</span><a href="#plan">落地顺序</a>
+</nav>
 
-    <div class="content">
-      <div class="conv">
-        <div class="turn"><div class="who you">你</div><div class="body">把重试的退避改成指数，并在文档里写清楚上限。</div></div>
-        <div class="tool"><div class="who">⚙</div><div><span class="name">read_file</span>  internal/llm/retry.go  <span style="color:#39414d">·</span>  1–120</div><div class="meta">9 ms <span class="okmark">✓</span></div></div>
-      </div>
-      <div class="card tone-warn">
-        <div class="cardhead"><span class="t warn">✎ 待审批 · internal/llm/retry.go</span><span class="c">+6 −2 · 2 块</span></div>
-        <div class="diff">
-          <div class="dl hunk">@@ -18,7 +18,11 @@ func backoff(attempt int) time.Duration</div>
-          <div class="dl ctx">  if attempt &lt;= 0 {</div>
-          <div class="dl ctx">      return 0</div>
-          <div class="dl ctx">  }</div>
-          <div class="dl del">- d := time.Duration(attempt) * baseDelay</div>
-          <div class="dl add">+ d := baseDelay &lt;&lt; (attempt - 1)</div>
-          <div class="dl add">+ if d &gt; maxDelay {</div>
-          <div class="dl add">+     d = maxDelay</div>
-          <div class="dl add">+ }</div>
-          <div class="dl ctx">  return d + jitter(d)</div>
-        </div>
-        <div class="buttons">
-          <div class="btn sel">批准一次<span class="kbdhint">enter</span></div>
-          <div class="btn">本会话内都批准<span class="kbdhint">a</span></div>
-          <div class="btn danger">拒绝<span class="kbdhint">n</span></div>
-        </div>
-        <div class="btnrow-note"><span class="k">tab</span> / <span class="k">shift+tab</span> 切换焦点<span class="sep">·</span><span class="k">←→</span> 也可<span class="sep">·</span><span class="k">enter</span> 执行<span class="sep">·</span><span class="k">v</span> 逐块审批<span class="sep">·</span><span class="k">esc</span> 收起卡片（不裁决）</div>
-      </div>
-    </div>
+<section class="decisions">
+  <div class="dec"><span class="n">决定 01</span><h3>信息分两层：对话 / 常驻侧栏</h3><p>右栏 1/5 宽常驻上下文、花费、MCP 与 agent→模型表；左栏只放对话与 composer。<b>agent 自身信息</b>第一次有了固定位置，而不是塞进状态行按长度硬裁。</p><span class="why">解决：agent 信息没地方放</span></div>
+  <div class="dec"><span class="n">决定 02</span><h3>底部只留两块：composer 框 + 位置行</h3><p>状态、动作、计时搬进 composer 框底行（与 agent·模型·供应商同一行右侧）；最底行只剩 <code>cwd:branch</code> 与 <code>token(%) · 花费 · ctrl+p</code>。共 4 行 chrome。</p><span class="why">解决：状态行被十几个字段挤爆</span></div>
+  <div class="dec"><span class="n">决定 03</span><h3>块级信息只给一行：回合头 + 活动摘要</h3><p>回合头写 agent·模型·供应商·耗时·tok/s；工具调用压成 <code>+ 3 次命令 · 1 次编辑 · 1 次思考</code>，需要时 ctrl+o 展开。用户消息用「底色 + 竖线」识别，不再靠 <code>›</code> 前缀。</p><span class="why">解决：工具行淹没对话 + 靠前缀猜角色</span></div>
+</section>
 
-    <div class="dock">
-      <div class="inputrow"><span class="prompt" style="color:#4b535f">›</span><span class="ph">等待裁决，输入已暂停</span></div>
-      <div class="statusbar">
-        <div class="left">
-          <span><span class="on">●</span> 已连接</span>
-          <span class="cwd">~/code/api</span>
-          <span><span class="chip wait">等待审批</span></span>
-          <span>tsk_7a408a</span>
-          <span>第 4 轮</span>
-          <span class="warnk">已等 42 s</span>
-        </div>
-        <div class="right"><span class="model">agnes/agnes-3.0-flash</span><span class="hintline"><span class="warnk">⚠</span> <span class="k">tab</span> 切换按钮<span class="sep">·</span><span class="k">enter</span> 确认<span class="sep">·</span><span class="k">y/a/n</span> 直选<span class="sep">·</span><span class="k">v</span> 逐块</span></div>
-      </div>
-    </div>
+<div class="bars"><h4>24 行终端里的行预算（80 列，无侧栏）</h4><div class="barrow"><span class="barlabel">旧 · 7 行 chrome</span><span class="bar"><span class="seg before" style="flex:1"><i>标签行</i><b>1</b></span><span class="seg before" style="flex:1"><i>横线</i><b>1</b></span><span class="seg before" style="flex:1"><i>空行</i><b>1</b></span><span class="seg before" style="flex:1"><i>空行</i><b>1</b></span><span class="seg before" style="flex:1"><i>横线</i><b>1</b></span><span class="seg before" style="flex:1"><i>输入行</i><b>1</b></span><span class="seg before" style="flex:1"><i>状态栏</i><b>1</b></span><span class="seg empty" style="flex:17"><i>内容区</i><b>17</b></span></span></div><div class="barrow"><span class="barlabel">新 · 4 行 chrome</span><span class="bar"><span class="seg after" style="flex:3"><i>composer 框</i><b>3</b></span><span class="seg after" style="flex:1"><i>状态行</i><b>1</b></span><span class="seg empty" style="flex:20"><i>内容区</i><b>20</b></span></span></div><p class="legend">新 = composer 3 行（顶边 / 输入 / 框内底行）+ 状态行 1 行；≥100 列再加 1 行标签栏，内容区 −1。旧版的 7 行里有 2 条横线与 2 行纯留白。</p></div>
+
+
+<section class="screen" id="s-idle">
+  <div class="sechead">
+    <span class="num">01</span><h2>空闲态</h2>
+    <span class="dims">120 × 40</span>
+    <span class="check">行数 40/40 · 最宽 120/120</span>
   </div>
+  <p class="seclede">刚打开、单会话、没有任务。左栏是「对话 + composer + 状态」，右栏常驻「这个 agent 现在是什么」。</p>
+  <div class="frame" style="--w:120">
+<div class="r"><span class="ln">1</span><span class="tx"><span class="c-rail"><span class="c-m">*</span> <span class="c-s"><span class="w2">修</span><span class="w2">登</span><span class="w2">录</span><span class="w2">超</span><span class="w2">时</span></span>  <span class="c-f">+</span>                                                                   <span class="c-f">ctrl+n <span class="w2">新</span><span class="w2">会</span><span class="w2">话</span></span></span><span class="c-sb"> </span> <span class="c-s"><span class="w2">修</span><span class="w2">登</span><span class="w2">录</span><span class="w2">超</span><span class="w2">时</span></span>             </span><span class="nt">标签栏：1 行，无横线，底色区分</span></div>
+<div class="r"><span class="ln">2</span><span class="tx">                                                                                               <span class="c-sb"> </span>                        </span><span class="nt">空行</span></div>
+<div class="r"><span class="ln">3</span><span class="tx">  <span class="c-s">jiaoag</span> <span class="c-f"><span class="w1">·</span> 0.1.0-dev</span>   <span class="c-f"><span class="w2">内</span><span class="w2">嵌</span><span class="w2">运</span><span class="w2">行</span><span class="w2">时</span></span>                                                              <span class="c-sb"> </span> <span class="c-f"><span class="w2">上</span><span class="w2">下</span><span class="w2">文</span></span>                 </span><span class="nt">身份行：只在空闲态出现</span></div>
+<div class="r"><span class="ln">4</span><span class="tx">                                                                                               <span class="c-sb"> </span> <span class="c-m">0 / 32k tokens</span>         </span><span class="nt">右栏：已用 / 预算（与状态行同源）</span></div>
+<div class="r"><span class="ln">5</span><span class="tx">  <span class="c-m"><span class="w2">说</span><span class="w2">一</span><span class="w2">句</span><span class="w2">就</span><span class="w2">能</span><span class="w2">开</span><span class="w2">始</span><span class="w2">。</span><span class="w2">这</span><span class="w2">个</span><span class="w2">项</span><span class="w2">目</span><span class="w2">里</span><span class="w2">最</span><span class="w2">常</span><span class="w2">用</span><span class="w2">的</span><span class="w2">三</span><span class="w2">条</span><span class="w2">：</span></span>                                                     <span class="c-sb"> </span> <span class="c-m">0% <span class="w2">已</span><span class="w2">用</span></span>                </span><span class="nt">引导语：一句话，不堆功能</span></div>
+<div class="r"><span class="ln">6</span><span class="tx">                                                                                               <span class="c-sb"> </span> <span class="c-m">$0.00 <span class="w2">已</span><span class="w2">花</span></span>             </span><span class="nt">右栏：花费：本会话累计</span></div>
+<div class="r"><span class="ln">7</span><span class="tx">  <span class="c-m">-</span> <span class="w2">解</span><span class="w2">释</span><span class="w2">一</span><span class="w2">下</span> internal/llm <span class="w2">的</span><span class="w2">重</span><span class="w2">试</span><span class="w2">与</span><span class="w2">退</span><span class="w2">避</span><span class="w2">策</span><span class="w2">略</span>                                                     <span class="c-sb"> </span>                        </span><span class="nt">建议 1：就是普通 md 列表</span></div>
+<div class="r"><span class="ln">8</span><span class="tx">  <span class="c-m">-</span> <span class="w2">把</span> stats.Sum <span class="w2">的</span><span class="w2">空</span><span class="w2">切</span><span class="w2">片</span><span class="w2">补</span><span class="w2">个</span><span class="w2">测</span><span class="w2">试</span>                                                              <span class="c-sb"> </span> <span class="c-m"><span class="w1">▾</span> MCP</span>                  </span><span class="nt">建议 2：可以照抄</span></div>
+<div class="r"><span class="ln">9</span><span class="tx">  <span class="c-m">-</span> /status <span class="w2">看</span><span class="w2">这</span><span class="w2">个</span> agent <span class="w2">现</span><span class="w2">在</span><span class="w2">受</span><span class="w2">什</span><span class="w2">么</span><span class="w2">约</span><span class="w2">束</span>                                                        <span class="c-sb"> </span> <span class="c-o"><span class="w1">●</span></span> codegraph     <span class="c-f"><span class="w2">已</span><span class="w2">连</span><span class="w2">接</span></span> </span><span class="nt">建议 3：斜杠命令同权</span></div>
+<div class="r"><span class="ln">10</span><span class="tx">                                                                                               <span class="c-sb"> </span> <span class="c-o"><span class="w1">●</span></span> jiaoag-docs   <span class="c-f"><span class="w2">已</span><span class="w2">连</span><span class="w2">接</span></span> </span><span class="nt">右栏：同上</span></div>
+<div class="r"><span class="ln">11</span><span class="tx">  <span class="c-f">/ <span class="w2">看</span><span class="w2">命</span><span class="w2">令</span> <span class="w1">·</span> ? <span class="w2">看</span><span class="w2">键</span><span class="w2">位</span> <span class="w1">·</span> ctrl+c <span class="w2">退</span><span class="w2">出</span></span>                                                            <span class="c-sb"> </span> <span class="c-e"><span class="w1">○</span></span> figma           <span class="c-e"><span class="w2">断</span><span class="w2">线</span></span> </span><span class="nt">兜底提示：faint</span></div>
+<div class="r"><span class="ln">12</span><span class="tx">                                                                                               <span class="c-sb"> </span>                        </span><span class="nt">空行 · 内容区余量（34 行视口）</span></div>
+<div class="r"><span class="ln">13</span><span class="tx">                                                                                               <span class="c-sb"> </span> <span class="c-m"><span class="w1">▾</span> <span class="w2">模</span><span class="w2">型</span><span class="w2">表</span></span>               </span><span class="nt">空行 · 内容区余量（34 行视口）</span></div>
+<div class="r"><span class="ln">14</span><span class="tx">                                                                                               <span class="c-sb"> </span> <span class="c-f"><span class="w2">编</span><span class="w2">排</span></span> <span class="c-m">agnes-3.0-pro</span>     </span><span class="nt">空行 · 内容区余量（34 行视口）</span></div>
+<div class="r"><span class="ln">15</span><span class="tx">                                                                                               <span class="c-sb"> </span> <span class="c-f"><span class="w2">执</span><span class="w2">行</span></span> <span class="c-m">agnes-3.0-flash</span>   </span><span class="nt">空行 · 内容区余量（34 行视口）</span></div>
+<div class="r"><span class="ln">16</span><span class="tx">                                                                                               <span class="c-sb"> </span> <span class="c-f"><span class="w2">审</span><span class="w2">阅</span></span> <span class="c-e"><span class="w1">—</span></span>                 </span><span class="nt">空行 · 内容区余量（34 行视口）</span></div>
+<div class="r"><span class="ln">17</span><span class="tx">                                                                                               <span class="c-sb"> </span>                        </span><span class="nt">空行 · 内容区余量（34 行视口）</span></div>
+<div class="r"><span class="ln">18</span><span class="tx">                                                                                               <span class="c-sb"> </span> <span class="c-m"><span class="w1">▾</span> <span class="w2">能</span><span class="w2">力</span></span>                 </span><span class="nt">空行 · 内容区余量（34 行视口）</span></div>
+<div class="r"><span class="ln">19</span><span class="tx">                                                                                               <span class="c-sb"> </span> <span class="w2">内</span><span class="w2">置</span> 14 <span class="w1">·</span> MCP 3        </span><span class="nt">空行 · 内容区余量（34 行视口）</span></div>
+<div class="r"><span class="ln">20</span><span class="tx">                                                                                               <span class="c-sb"> </span> <span class="w2">技</span><span class="w2">能</span> 9<span class="w2">（</span><span class="w2">仅</span><span class="w2">手</span><span class="w2">动</span> 2<span class="w2">）</span>     </span><span class="nt">空行 · 内容区余量（34 行视口）</span></div>
+<div class="r"><span class="ln">21</span><span class="tx">                                                                                               <span class="c-sb"> </span>                        </span><span class="nt">空行 · 内容区余量（34 行视口）</span></div>
+<div class="r"><span class="ln">22</span><span class="tx">                                                                                               <span class="c-sb"> </span>                        </span><span class="nt">空行 · 内容区余量（34 行视口）</span></div>
+<div class="r"><span class="ln">23</span><span class="tx">                                                                                               <span class="c-sb"> </span>                        </span><span class="nt">空行 · 内容区余量（34 行视口）</span></div>
+<div class="r"><span class="ln">24</span><span class="tx">                                                                                               <span class="c-sb"> </span>                        </span><span class="nt">空行 · 内容区余量（34 行视口）</span></div>
+<div class="r"><span class="ln">25</span><span class="tx">                                                                                               <span class="c-sb"> </span>                        </span><span class="nt">空行 · 内容区余量（34 行视口）</span></div>
+<div class="r"><span class="ln">26</span><span class="tx">                                                                                               <span class="c-sb"> </span>                        </span><span class="nt">空行 · 内容区余量（34 行视口）</span></div>
+<div class="r"><span class="ln">27</span><span class="tx">                                                                                               <span class="c-sb"> </span>                        </span><span class="nt">空行 · 内容区余量（34 行视口）</span></div>
+<div class="r"><span class="ln">28</span><span class="tx">                                                                                               <span class="c-sb"> </span>                        </span><span class="nt">空行 · 内容区余量（34 行视口）</span></div>
+<div class="r"><span class="ln">29</span><span class="tx">                                                                                               <span class="c-sb"> </span>                        </span><span class="nt">空行 · 内容区余量（34 行视口）</span></div>
+<div class="r"><span class="ln">30</span><span class="tx">                                                                                               <span class="c-sb"> </span>                        </span><span class="nt">空行 · 内容区余量（34 行视口）</span></div>
+<div class="r"><span class="ln">31</span><span class="tx">                                                                                               <span class="c-sb"> </span>                        </span><span class="nt">空行 · 内容区余量（34 行视口）</span></div>
+<div class="r"><span class="ln">32</span><span class="tx">                                                                                               <span class="c-sb"> </span>                        </span><span class="nt">空行 · 内容区余量（34 行视口）</span></div>
+<div class="r"><span class="ln">33</span><span class="tx">                                                                                               <span class="c-sb"> </span>                        </span><span class="nt">空行 · 内容区余量（34 行视口）</span></div>
+<div class="r"><span class="ln">34</span><span class="tx">                                                                                               <span class="c-sb"> </span>                        </span><span class="nt">空行 · 内容区余量（34 行视口）</span></div>
+<div class="r"><span class="ln">35</span><span class="tx">                                                                                               <span class="c-sb"> </span>                        </span><span class="nt">空行 · 内容区最后一行（avail = 34）</span></div>
+<div class="r"><span class="ln">36</span><span class="tx">                                                                                               <span class="c-sb"> </span>                        </span><span class="nt">gap：正文与 composer 之间 1 行</span></div>
+<div class="r"><span class="ln">37</span><span class="tx"><span class="c-bdc">-----------------------------------------------------------------------------------------------</span><span class="c-sb"> </span>                        </span><span class="nt">composer 顶边：ASCII `-`，border 色</span></div>
+<div class="r"><span class="ln">38</span><span class="tx"><span class="c-bbar"> </span> <span class="c-f"><span class="w2">说</span><span class="w2">点</span><span class="w2">什</span><span class="w2">么</span><span class="w1">…</span></span><span class="c-cur"> </span>                                                                                  <span class="c-bbar"> </span><span class="c-sb"> </span>                        </span><span class="nt">输入行：左竖边 + 1 列内边距</span></div>
+<div class="r"><span class="ln">39</span><span class="tx"><span class="c-bbar"> </span> <span class="c-s">Build</span> <span class="c-f"><span class="w1">·</span></span> <span class="c-m">agnes-3.0-flash</span> <span class="c-f"><span class="w1">·</span></span> <span class="c-m"><span class="w2">内</span><span class="w2">嵌</span><span class="w2">运</span><span class="w2">行</span><span class="w2">时</span></span>                                                 <span class="c-f">magpie</span> <span class="c-bbar"> </span><span class="c-sb"> </span>                        </span><span class="nt">框内底行：agent · 模型 · 供应商 | variant</span></div>
+<div class="r"><span class="ln">40</span><span class="tx"><span class="c-t">~/code/api:master</span>                                            <span class="c-f">5.2k (16%) <span class="w1">·</span> $0.42   ctrl+p <span class="w2">命</span><span class="w2">令</span></span>  <span class="c-sb"> </span>                        </span><span class="nt">状态行：左 cwd:branch，右 token(%) · 花费 · 入口</span></div>
+</div>
+  <ul class="after"><li>顶部 1 行标签栏（无横线、无边框），底部 3 行 composer + 1 行状态；内容区拿到 <b>34 行</b>（旧版 33）。</li><li>侧栏在 ≥120 列出现，占 1/5 宽（clamp 22–30 列）；80 列自动隐藏，信息回到面板与状态行。</li><li>侧栏只放「想查才看」的常驻量：上下文、花费、MCP、agent→模型表——正好补上旧版缺的「agent 自身信息」。</li></ul>
+</section>
 
-  <h2>3 · 面板态：模型选择 / 键位帮助</h2>
-  <div class="grid2">
-    <div class="term">
-      <div class="chrome"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span class="name">/model</span></div>
-      <div class="content">
-        <div class="conv">
-          <div class="turn"><div class="who">·</div><div class="body" style="color:#7f848e">会话 ses_110993 · 空闲</div></div>
-        </div>
-        <div class="card tone-accent">
-          <div class="cardhead"><span class="t">⇄ 选择模型 · 只用于下一条任务</span><span class="c">13 个 · 来源 agnes</span></div>
-          <div class="cardbody">
-            <div class="row"><span class="mk">▶</span><span class="n">agnes-3.0-flash</span><span class="meta">(当前)</span></div>
-            <div class="row"><span class="mk"></span><span class="n">agnes-3.0-pro</span><span class="meta">~$2.4/M</span></div>
-            <div class="row sel"><span class="mk">▶</span><span class="n">agnes-2.5-flash</span><span class="meta">更快 · 便宜</span></div>
-            <div class="row"><span class="mk"></span><span class="n">agnes-2.5-pro</span><span class="meta"></span></div>
-            <div class="row dim"><span class="mk"></span><span class="n">agnes-2.5-pro-alpha</span><span class="meta">预览</span></div>
-          </div>
-          <div class="cardfoot"><span class="k">↑↓</span> 选择<span class="sep">·</span><span class="k">enter</span> 绑定下一条<span class="sep">·</span><span class="k">esc</span> 关闭</div>
-        </div>
-      </div>
-      <div class="dock">
-        <div class="inputrow"><span class="prompt" style="color:#4b535f">›</span><span class="ph">面板打开中</span></div>
-        <div class="statusbar">
-          <div class="left"><span><span class="on">●</span> 已连接</span><span class="cwd">~/code/api</span><span><span class="chip ghost">空闲</span></span><span>已绑定 <span class="warnk">agnes-2.5-flash</span>（提交后恢复）</span></div>
-          <div class="right"><span class="model">agnes/agnes-3.0-flash</span><span class="hintline"><span class="k">↑↓</span> 选择<span class="sep">·</span><span class="k">enter</span> 绑定<span class="sep">·</span><span class="k">esc</span> 关闭</span></div>
-        </div>
-      </div>
-    </div>
+<section class="screen" id="s-run">
+  <div class="sechead">
+    <span class="num">02</span><h2>运行中</h2>
+    <span class="dims">120 × 40</span>
+    <span class="check">行数 40/40 · 最宽 120/120</span>
+  </div>
+  <p class="seclede">回合头 → 用户块 → 活动摘要 → markdown 正文。工具细节折成一行计数，需要时 ctrl+o 展开。</p>
+  <div class="frame" style="--w:120">
+<div class="r"><span class="ln">1</span><span class="tx"><span class="c-rail"><span class="c-m">*</span> <span class="c-s"><span class="w2">修</span><span class="w2">登</span><span class="w2">录</span><span class="w2">超</span><span class="w2">时</span></span>  <span class="c-f">+</span>                                                                   <span class="c-f">ctrl+n <span class="w2">新</span><span class="w2">会</span><span class="w2">话</span></span></span><span class="c-sb"> </span> <span class="c-s"><span class="w2">修</span><span class="w2">登</span><span class="w2">录</span><span class="w2">超</span><span class="w2">时</span></span>             </span><span class="nt">标签栏：当前会话前是 *</span></div>
+<div class="r"><span class="ln">2</span><span class="tx">                                                                                               <span class="c-sb"> </span>                        </span><span class="nt">空行</span></div>
+<div class="r"><span class="ln">3</span><span class="tx">  <span class="c-s">Build</span> <span class="c-f"><span class="w1">·</span></span> <span class="c-m">agnes-3.0-flash</span> <span class="c-f"><span class="w1">·</span></span> <span class="c-m"><span class="w2">内</span><span class="w2">嵌</span><span class="w2">运</span><span class="w2">行</span><span class="w2">时</span></span> <span class="c-f"><span class="w1">·</span> 9.1s <span class="w1">·</span> 214 tok/s</span>                                      <span class="c-sb"> </span> <span class="c-f"><span class="w2">上</span><span class="w2">下</span><span class="w2">文</span></span>                 </span><span class="nt">回合头：agent · 模型 · 供应商 · 耗时 · tok/s</span></div>
+<div class="r"><span class="ln">4</span><span class="tx"><span class="c-ubg"><span class="c-ub"> </span>  <span class="w2">先</span><span class="w2">把</span> stats <span class="w2">包</span><span class="w2">的</span> Sum/Mean/Max <span class="w2">读</span><span class="w2">一</span><span class="w2">遍</span>                                                         </span><span class="c-sb"> </span> <span class="c-m">5.2k / 32k tokens</span>      </span><span class="nt">用户消息：整块底 + 左竖线，无前缀</span></div>
+<div class="r"><span class="ln">5</span><span class="tx">                                                                                               <span class="c-sb"> </span> <span class="c-m">16% <span class="w2">已</span><span class="w2">用</span></span>               </span><span class="nt">右栏：百分比：决定会不会压缩历史</span></div>
+<div class="r"><span class="ln">6</span><span class="tx">  <span class="c-m">+ 3 <span class="w2">次</span><span class="w2">读</span><span class="w2">取</span> <span class="w1">·</span> 0.4s</span>                                                               <span class="c-f">ctrl+o <span class="w2">展</span><span class="w2">开</span></span>  <span class="c-sb"> </span> <span class="c-m">$0.42 <span class="w2">已</span><span class="w2">花</span></span>             </span><span class="nt">活动摘要：折叠态，+ 计数</span></div>
+<div class="r"><span class="ln">7</span><span class="tx">                                                                                               <span class="c-sb"> </span>                        </span><span class="nt">空行</span></div>
+<div class="r"><span class="ln">8</span><span class="tx">  <span class="w2">三</span><span class="w2">个</span><span class="w2">函</span><span class="w2">数</span><span class="w2">都</span><span class="w2">在</span> <span class="c-ok">stats/stats.go</span> <span class="w2">里</span><span class="w2">；</span>Sum <span class="w2">的</span><span class="w2">循</span><span class="w2">环</span><span class="w2">写</span><span class="w2">成</span><span class="w2">了</span> <span class="c-m">i &lt;= len(nums)</span><span class="w2">。</span>                            <span class="c-sb"> </span> <span class="c-m"><span class="w1">▾</span> MCP</span>                  </span><span class="nt">正文：路径绿、行内码淡底</span></div>
+<div class="r"><span class="ln">9</span><span class="tx">                                                                                               <span class="c-sb"> </span> <span class="c-o"><span class="w1">●</span></span> codegraph     <span class="c-f"><span class="w2">已</span><span class="w2">连</span><span class="w2">接</span></span> </span><span class="nt">右栏：绿点 + 名称 + 状态右对齐</span></div>
+<div class="r"><span class="ln">10</span><span class="tx">  <span class="c-s">Build</span> <span class="c-f"><span class="w1">·</span></span> <span class="c-m">agnes-3.0-flash</span> <span class="c-f"><span class="w1">·</span></span> <span class="c-m"><span class="w2">内</span><span class="w2">嵌</span><span class="w2">运</span><span class="w2">行</span><span class="w2">时</span></span> <span class="c-f"><span class="w1">·</span> 12.4s <span class="w1">·</span> 196 tok/s</span>                                     <span class="c-sb"> </span> <span class="c-o"><span class="w1">●</span></span> jiaoag-docs   <span class="c-f"><span class="w2">已</span><span class="w2">连</span><span class="w2">接</span></span> </span><span class="nt">下一回合头（耗时与 tok/s 各自累加）</span></div>
+<div class="r"><span class="ln">11</span><span class="tx"><span class="c-ubg"><span class="c-ub"> </span>  <span class="w2">把</span> stats.Sum <span class="w2">的</span><span class="w2">循</span><span class="w2">环</span><span class="w2">边</span><span class="w2">界</span><span class="w2">修</span><span class="w2">掉</span><span class="w2">，</span><span class="w2">再</span><span class="w2">补</span><span class="w2">一</span><span class="w2">个</span><span class="w2">空</span><span class="w2">切</span><span class="w2">片</span><span class="w2">用</span><span class="w2">例</span><span class="w2">。</span>                                           </span><span class="c-sb"> </span> <span class="c-e"><span class="w1">○</span></span> figma           <span class="c-e"><span class="w2">断</span><span class="w2">线</span></span> </span><span class="nt">用户消息块</span></div>
+<div class="r"><span class="ln">12</span><span class="tx"><span class="c-ubg"><span class="c-ub"> </span>  stats <span class="w2">包</span><span class="w2">里</span><span class="w2">还</span><span class="w2">有</span><span class="w2">两</span><span class="w2">处</span><span class="w2">同</span><span class="w2">样</span><span class="w2">的</span><span class="w2">写</span><span class="w2">法</span><span class="w2">，</span><span class="w2">一</span><span class="w2">起</span><span class="w2">看</span>                                                        </span><span class="c-sb"> </span>                        </span><span class="nt">续行：同一块，底色连成一片</span></div>
+<div class="r"><span class="ln">13</span><span class="tx">                                                                                               <span class="c-sb"> </span> <span class="c-m"><span class="w1">▾</span> <span class="w2">模</span><span class="w2">型</span><span class="w2">表</span></span>               </span><span class="nt">右栏：agent → model 映射</span></div>
+<div class="r"><span class="ln">14</span><span class="tx">  <span class="c-m">+ 3 <span class="w2">次</span><span class="w2">命</span><span class="w2">令</span> <span class="w1">·</span> 1 <span class="w2">次</span><span class="w2">编</span><span class="w2">辑</span> <span class="w1">·</span> 1 <span class="w2">次</span><span class="w2">思</span><span class="w2">考</span> <span class="w1">·</span> 1.2s</span>                                         <span class="c-f">ctrl+o <span class="w2">展</span><span class="w2">开</span></span>  <span class="c-sb"> </span> <span class="c-f"><span class="w2">编</span><span class="w2">排</span></span> <span class="c-m">agnes-3.0-pro</span>     </span><span class="nt">活动摘要：1 行替代整段工具调用</span></div>
+<div class="r"><span class="ln">15</span><span class="tx">                                                                                               <span class="c-sb"> </span> <span class="c-f"><span class="w2">执</span><span class="w2">行</span></span> <span class="c-m">agnes-3.0-flash</span>   </span><span class="nt">右栏：左：agent 名 / 右：模型</span></div>
+<div class="r"><span class="ln">16</span><span class="tx">  <span class="w2">修</span><span class="w2">好</span><span class="w2">了</span><span class="w2">：</span><span class="w2">两</span><span class="w2">处</span> <span class="c-m">&lt;=</span> <span class="w2">都</span><span class="w2">改</span><span class="w2">成</span><span class="w2">了</span> <span class="c-m">&lt;</span><span class="w2">，</span><span class="w2">空</span><span class="w2">切</span><span class="w2">片</span><span class="w2">不</span><span class="w2">再</span><span class="w2">漏</span><span class="w2">最</span><span class="w2">后</span><span class="w2">一</span><span class="w2">个</span><span class="w2">元</span><span class="w2">素</span><span class="w2">。</span>                                       <span class="c-sb"> </span> <span class="c-f"><span class="w2">审</span><span class="w2">阅</span></span> <span class="c-e"><span class="w1">—</span></span>                 </span><span class="nt">正文：段落</span></div>
+<div class="r"><span class="ln">17</span><span class="tx">  <span class="w2">边</span><span class="w2">界</span><span class="w2">改</span><span class="w2">成</span> <span class="c-m">i &lt; len(nums)</span> <span class="w2">之</span><span class="w2">后</span><span class="w2">，</span><span class="w2">空</span><span class="w2">切</span><span class="w2">片</span><span class="w2">时</span><span class="w2">循</span><span class="w2">环</span><span class="w2">体</span><span class="w2">根</span><span class="w2">本</span><span class="w2">不</span><span class="w2">会</span><span class="w2">进</span><span class="w2">入</span><span class="w2">。</span>                                    <span class="c-sb"> </span>                        </span><span class="nt">正文：第二段</span></div>
+<div class="r"><span class="ln">18</span><span class="tx">                                                                                               <span class="c-sb"> </span> <span class="c-m"><span class="w1">▾</span> <span class="w2">能</span><span class="w2">力</span></span>                 </span><span class="nt">右栏：分组</span></div>
+<div class="r"><span class="ln">19</span><span class="tx">  <span class="c-m">1.</span> <span class="c-ok">stats.Sum</span> <span class="w2">与</span> <span class="c-ok">stats.Mean</span> <span class="w2">的</span><span class="w2">边</span><span class="w2">界</span><span class="w2">都</span><span class="w2">改</span><span class="w2">了</span>                                                      <span class="c-sb"> </span> <span class="w2">内</span><span class="w2">置</span> 14 <span class="w1">·</span> MCP 3        </span><span class="nt">有序列表：序号在列 3</span></div>
+<div class="r"><span class="ln">20</span><span class="tx">  <span class="c-m">2.</span> <span class="w2">补</span><span class="w2">了</span> <span class="c-m">TestSumEmpty</span><span class="w2">，</span><span class="w2">断</span><span class="w2">言</span><span class="w2">改</span><span class="w2">成</span><span class="w2">表</span><span class="w2">驱</span><span class="w2">动</span>                                                         <span class="c-sb"> </span> <span class="w2">技</span><span class="w2">能</span> 9<span class="w2">（</span><span class="w2">仅</span><span class="w2">手</span><span class="w2">动</span> 2<span class="w2">）</span>     </span><span class="nt">列表项：行内码淡底</span></div>
+<div class="r"><span class="ln">21</span><span class="tx">  <span class="c-m">3.</span> <span class="w2">文</span><span class="w2">档</span><span class="w2">在</span> <span class="c-ok">docs/stats.md</span> <span class="w2">同</span><span class="w2">步</span><span class="w2">了</span>                                                               <span class="c-sb"> </span>                        </span><span class="nt">路径绿：只染含 / 的 token</span></div>
+<div class="r"><span class="ln">22</span><span class="tx">                                                                                               <span class="c-sb"> </span>                        </span><span class="nt">空行</span></div>
+<div class="r"><span class="ln">23</span><span class="tx"><span class="c-cbg"> <span class="c-f">go</span>                                                                                            </span><span class="c-sb"> </span>                        </span><span class="nt">代码块：首行只放语言标签，不显示围栏</span></div>
+<div class="r"><span class="ln">24</span><span class="tx"><span class="c-cbg"> <span class="c-t">func Sum(nums []int) int {</span>                                                                    </span><span class="c-sb"> </span>                        </span><span class="nt">代码块正文：整块 surface 底</span></div>
+<div class="r"><span class="ln">25</span><span class="tx"><span class="c-cbg"> <span class="c-t">    total := 0</span>                                                                                </span><span class="c-sb"> </span>                        </span><span class="nt">代码块：缩进就是语法，不折行</span></div>
+<div class="r"><span class="ln">26</span><span class="tx"><span class="c-cbg"> <span class="c-t">    for i := 0; i &lt; len(nums); i++ {</span>                                                          </span><span class="c-sb"> </span>                        </span><span class="nt">代码块</span></div>
+<div class="r"><span class="ln">27</span><span class="tx"><span class="c-cbg"> <span class="c-t">        total += nums[i]</span>                                                                      </span><span class="c-sb"> </span>                        </span><span class="nt">代码块</span></div>
+<div class="r"><span class="ln">28</span><span class="tx"><span class="c-cbg"> <span class="c-t">    }</span>                                                                                         </span><span class="c-sb"> </span>                        </span><span class="nt">代码块</span></div>
+<div class="r"><span class="ln">29</span><span class="tx"><span class="c-cbg"> <span class="c-t">    return total</span>                                                                              </span><span class="c-sb"> </span>                        </span><span class="nt">代码块</span></div>
+<div class="r"><span class="ln">30</span><span class="tx"><span class="c-cbg"> <span class="c-t">}</span>                                                                                             </span><span class="c-sb"> </span>                        </span><span class="nt">代码块底：超宽横向裁，不折</span></div>
+<div class="r"><span class="ln">31</span><span class="tx">                                                                                               <span class="c-sb"> </span>                        </span><span class="nt">空行</span></div>
+<div class="r"><span class="ln">32</span><span class="tx">  <span class="w2">失</span><span class="w2">败</span><span class="w2">分</span><span class="w2">支</span><span class="w2">也</span><span class="w2">覆</span><span class="w2">盖</span><span class="w2">了</span><span class="w2">：</span><span class="c-m">len==0</span> <span class="w2">返</span><span class="w2">回</span> 0<span class="w2">，</span><span class="c-m">cap&gt;0 <span class="w2">但</span> len==0</span> <span class="w2">时</span><span class="w2">不</span><span class="w2">再</span><span class="w2">漏</span><span class="w2">元</span><span class="w2">素</span><span class="w2">。</span>                              <span class="c-sb"> </span>                        </span><span class="nt">正文</span></div>
+<div class="r"><span class="ln">33</span><span class="tx">                                                                                               <span class="c-sb"> </span>                        </span><span class="nt">空行</span></div>
+<div class="r"><span class="ln">34</span><span class="tx">  <span class="w2">下</span><span class="w2">一</span><span class="w2">个</span><span class="w2">改</span><span class="w2">动</span><span class="w2">在</span> <span class="c-ok">stats/mean.go</span><span class="w2">：</span>Mean <span class="w2">里</span><span class="w2">也</span><span class="w2">是</span> <span class="c-m">&lt;=</span><span class="w2">，</span><span class="w2">要</span><span class="w2">不</span><span class="w2">要</span><span class="w2">一</span><span class="w2">起</span><span class="w2">改</span><span class="w2">？</span><span class="c-cur"> </span>                                  <span class="c-sb"> </span>                        </span><span class="nt">流式尾：反显光标（空格，不占字符风险）</span></div>
+<div class="r"><span class="ln">35</span><span class="tx">                                                                                               <span class="c-sb"> </span>                        </span><span class="nt">空行 · 内容区最后一行（avail = 34）</span></div>
+<div class="r"><span class="ln">36</span><span class="tx">                                                                                               <span class="c-sb"> </span>                        </span><span class="nt">gap：正文与 composer 之间 1 行</span></div>
+<div class="r"><span class="ln">37</span><span class="tx"><span class="c-bdc">-----------------------------------------------------------------------------------------------</span><span class="c-sb"> </span>                        </span><span class="nt">composer 顶边：ASCII `-`，border 色</span></div>
+<div class="r"><span class="ln">38</span><span class="tx"><span class="c-bbar"> </span> <span class="c-t"><span class="w2">顺</span><span class="w2">便</span><span class="w2">把</span> Mean <span class="w2">也</span><span class="w2">改</span><span class="w2">了</span></span><span class="c-cur"> </span>                                                                         <span class="c-bbar"> </span><span class="c-sb"> </span>                        </span><span class="nt">输入行：有草稿</span></div>
+<div class="r"><span class="ln">39</span><span class="tx"><span class="c-bbar"> </span> <span class="c-s">Build</span> <span class="c-f"><span class="w1">·</span></span> <span class="c-m">agnes-3.0-flash</span> <span class="c-f"><span class="w1">·</span></span> <span class="c-m"><span class="w2">内</span><span class="w2">嵌</span><span class="w2">运</span><span class="w2">行</span><span class="w2">时</span></span>                                 <span class="c-k">[<span class="w2">运</span><span class="w2">行</span><span class="w2">中</span>]</span> <span class="c-m"><span class="w1">⏱</span> 3s <span class="w2">正</span><span class="w2">在</span><span class="w2">输</span><span class="w2">出</span></span> <span class="c-bbar"> </span><span class="c-sb"> </span>                        </span><span class="nt">框内底行：状态/动作/计时搬到这里</span></div>
+<div class="r"><span class="ln">40</span><span class="tx"><span class="c-t">~/code/api:master</span>                               <span class="c-f"><span class="w1">↓</span> 1 <span class="w2">子</span><span class="w2">代</span><span class="w2">理</span> <span class="w1">·</span> 5.2k (16%) <span class="w1">·</span> $0.42   ctrl+p <span class="w2">命</span><span class="w2">令</span></span>  <span class="c-sb"> </span>                        </span><span class="nt">状态行：位置 + 子代理 / token(%) / 花费 / 入口</span></div>
+</div>
+  <ul class="after"><li>回合头字段依次是 agent、模型、供应商、耗时、tok/s；tok/s = 本轮 completion token ÷ 首 token 到末 token 的秒数。</li><li>用户块没有 <code>›</code> 前缀，靠「整块底 + 左竖线 + 2 列内边距」识别；续行仍属于同一块，底色不断。</li><li>活动摘要把所有工具调用压成一行计数，右侧是展开入口——<b>1 行替代 N 行</b>，这是信息密度提升的主要来源。</li><li>正文只做 markdown 子集：列表、行内码、代码块、路径绿、粗体。仍是 <code>[]string</code>，渲染时按行做子串替换。</li></ul>
+</section>
 
-    <div class="term">
-      <div class="chrome"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span class="name">?</span></div>
-      <div class="content">
-        <div class="card">
-          <div class="cardhead"><span class="t">⌨ 键位 · jiaoag 0.1.0-dev</span><span class="c">esc 关闭</span></div>
-          <div class="keys">
-            <div><kbd>enter</kbd><span>提交 / 确认</span></div>
-            <div><kbd>esc</kbd><span>取消 / 关闭</span></div>
-            <div><kbd>ctrl+q</kbd><span>队列面板</span></div>
-            <div><kbd>ctrl+r</kbd><span>重连</span></div>
-            <div><kbd>/models</kbd><span>会话模型</span></div>
-            <div><kbd>/model</kbd><span>单次模型</span></div>
-            <div><kbd>/skill</kbd><span>指定技能</span></div>
-            <div><kbd>/mcp</kbd><span>MCP 状态</span></div>
-            <div><kbd>/roots</kbd><span>附加根</span></div>
-            <div><kbd>!</kbd><span>本机命令</span></div>
-            <div><kbd>v</kbd><span>逐块审批</span></div>
-            <div><kbd>ctrl+c</kbd><span>退出</span></div>
-          </div>
-          <div class="cardfoot">版本、完整键位、当前策略版本都放在这里，不占常驻行。</div>
-        </div>
-      </div>
-      <div class="dock">
-        <div class="inputrow"><span class="prompt" style="color:#4b535f">›</span><span class="ph">帮助面板打开中</span></div>
-        <div class="statusbar">
-          <div class="left"><span><span class="on">●</span> 已连接</span><span class="cwd">~/code/api</span><span><span class="chip ghost">空闲</span></span></div>
-          <div class="right"><span>policy builtin-2+feed@2026-11-24.1</span><span class="hintline"><span class="k">esc</span> 关闭</span></div>
-        </div>
-      </div>
-    </div>
+<section class="screen" id="s-approval">
+  <div class="sechead">
+    <span class="num">03</span><h2>审批 · 逐块勾选</h2>
+    <span class="dims">120 × 40</span>
+    <span class="check">行数 40/40 · 最宽 120/120</span>
   </div>
+  <p class="seclede">面板只占左栏：右栏的上下文/花费正是裁决时要参考的东西。勾选框在 hunk 头右侧，三个按钮在正文最后一行。</p>
+  <div class="frame" style="--w:120">
+<div class="r"><span class="ln">1</span><span class="tx"><span class="c-rail"><span class="c-m">*</span> <span class="c-s"><span class="w2">修</span><span class="w2">登</span><span class="w2">录</span><span class="w2">超</span><span class="w2">时</span></span>  <span class="c-w">!</span>                                                                   <span class="c-f">ctrl+n <span class="w2">新</span><span class="w2">会</span><span class="w2">话</span></span></span><span class="c-sb"> </span> <span class="c-s"><span class="w2">修</span><span class="w2">登</span><span class="w2">录</span><span class="w2">超</span><span class="w2">时</span></span>             </span><span class="nt">标签栏：! 表示有待裁决</span></div>
+<div class="r"><span class="ln">2</span><span class="tx">                                                                                               <span class="c-sb"> </span>                        </span><span class="nt">空行</span></div>
+<div class="r"><span class="ln">3</span><span class="tx">  <span class="c-s">Build</span> <span class="c-f"><span class="w1">·</span></span> <span class="c-m">agnes-3.0-flash</span> <span class="c-f"><span class="w1">·</span></span> <span class="c-m"><span class="w2">内</span><span class="w2">嵌</span><span class="w2">运</span><span class="w2">行</span><span class="w2">时</span></span> <span class="c-f"><span class="w1">·</span> 9.1s <span class="w1">·</span> 214 tok/s</span>                                      <span class="c-sb"> </span> <span class="c-f"><span class="w2">上</span><span class="w2">下</span><span class="w2">文</span></span>                 </span><span class="nt">回合头</span></div>
+<div class="r"><span class="ln">4</span><span class="tx"><span class="c-ubg"><span class="c-ub"> </span>  <span class="w2">把</span><span class="w2">重</span><span class="w2">试</span><span class="w2">的</span><span class="w2">退</span><span class="w2">避</span><span class="w2">改</span><span class="w2">成</span><span class="w2">指</span><span class="w2">数</span><span class="w2">，</span><span class="w2">并</span><span class="w2">在</span><span class="w2">文</span><span class="w2">档</span><span class="w2">里</span><span class="w2">写</span><span class="w2">清</span><span class="w2">楚</span><span class="w2">上</span><span class="w2">限</span><span class="w2">。</span>                                                </span><span class="c-sb"> </span> <span class="c-m">12.4k / 32k tokens</span>     </span><span class="nt">用户消息块</span></div>
+<div class="r"><span class="ln">5</span><span class="tx"><span class="c-ubg"><span class="c-ub"> </span>  <span class="w2">上</span><span class="w2">限</span><span class="w2">按</span><span class="w2">供</span><span class="w2">应</span><span class="w2">商</span><span class="w2">的</span> 429 <span class="w2">重</span><span class="w2">试</span><span class="w2">建</span><span class="w2">议</span><span class="w2">写</span><span class="w2">。</span>                                                             </span><span class="c-sb"> </span> <span class="c-m">39% <span class="w2">已</span><span class="w2">用</span></span>               </span><span class="nt">续行：同一块，底色不断</span></div>
+<div class="r"><span class="ln">6</span><span class="tx">                                                                                               <span class="c-sb"> </span> <span class="c-m">$0.61 <span class="w2">已</span><span class="w2">花</span></span>             </span><span class="nt">右栏：花费：本会话累计</span></div>
+<div class="r"><span class="ln">7</span><span class="tx">  <span class="c-m">+ 2 <span class="w2">次</span><span class="w2">读</span><span class="w2">取</span> <span class="w1">·</span> 2 <span class="w2">次</span><span class="w2">编</span><span class="w2">辑</span> <span class="w1">·</span> 1 <span class="w2">次</span><span class="w2">思</span><span class="w2">考</span> <span class="w1">·</span> 18s</span>                                          <span class="c-f">ctrl+o <span class="w2">展</span><span class="w2">开</span></span>  <span class="c-sb"> </span>                        </span><span class="nt">活动摘要</span></div>
+<div class="r"><span class="ln">8</span><span class="tx">                                                                                               <span class="c-sb"> </span> <span class="c-m"><span class="w1">▾</span> MCP</span>                  </span><span class="nt">右栏：分组：可折叠（▾ 已展开）</span></div>
+<div class="r"><span class="ln">9</span><span class="tx">  <span class="w2">退</span><span class="w2">避</span><span class="w2">改</span><span class="w2">成</span><span class="w2">指</span><span class="w2">数</span><span class="w2">，</span><span class="w2">上</span><span class="w2">限</span><span class="w2">由</span> <span class="c-m">maxDelay</span> <span class="w2">兜</span><span class="w2">住</span><span class="w2">；</span>jitter <span class="w2">里</span><span class="w2">补</span><span class="w2">了</span> <span class="c-m">d&lt;=0</span> <span class="w2">的</span><span class="w2">短</span><span class="w2">路</span><span class="w2">。</span>                              <span class="c-sb"> </span> <span class="c-o"><span class="w1">●</span></span> codegraph     <span class="c-f"><span class="w2">已</span><span class="w2">连</span><span class="w2">接</span></span> </span><span class="nt">正文</span></div>
+<div class="r"><span class="ln">10</span><span class="tx">                                                                                               <span class="c-sb"> </span> <span class="c-o"><span class="w1">●</span></span> jiaoag-docs   <span class="c-f"><span class="w2">已</span><span class="w2">连</span><span class="w2">接</span></span> </span><span class="nt">右栏：同上</span></div>
+<div class="r"><span class="ln">11</span><span class="tx">  <span class="w2">两</span><span class="w2">处</span><span class="w2">改</span><span class="w2">动</span><span class="w2">：</span><span class="c-ok">internal/llm/retry.go</span> <span class="w2">与</span> <span class="c-ok">internal/llm/retry_test.go</span><span class="w2">。</span>                              <span class="c-sb"> </span> <span class="c-e"><span class="w1">○</span></span> figma           <span class="c-e"><span class="w2">断</span><span class="w2">线</span></span> </span><span class="nt">路径绿</span></div>
+<div class="r"><span class="ln">12</span><span class="tx">                                                                                               <span class="c-sb"> </span>                        </span><span class="nt">空行</span></div>
+<div class="r"><span class="ln">13</span><span class="tx">  <span class="c-w"><span class="w1">✎</span></span> <span class="c-m"><span class="w2">写</span><span class="w2">入</span><span class="w2">提</span><span class="w2">案</span><span class="w2">已</span><span class="w2">发</span><span class="w2">出</span><span class="w2">，</span><span class="w2">等</span><span class="w2">你</span><span class="w2">在</span><span class="w2">下</span><span class="w2">面</span><span class="w2">勾</span><span class="w2">选</span><span class="w2">块</span></span>                                                           <span class="c-sb"> </span> <span class="c-m"><span class="w1">▾</span> <span class="w2">模</span><span class="w2">型</span><span class="w2">表</span></span>               </span><span class="nt">提案落点：对话里留痕</span></div>
+<div class="r"><span class="ln">14</span><span class="tx">                                                                                               <span class="c-sb"> </span> <span class="c-f"><span class="w2">编</span><span class="w2">排</span></span> <span class="c-m">agnes-3.0-pro</span>     </span><span class="nt">右栏：左：agent 名 / 右：模型</span></div>
+<div class="r"><span class="ln">15</span><span class="tx">                                                                                               <span class="c-sb"> </span> <span class="c-f"><span class="w2">执</span><span class="w2">行</span></span> <span class="c-m">agnes-3.0-flash</span>   </span><span class="nt">空行 · 内容区最后一行（avail = 14）</span></div>
+<div class="r"><span class="ln">16</span><span class="tx">                                                                                               <span class="c-sb"> </span> <span class="c-f"><span class="w2">审</span><span class="w2">阅</span></span> <span class="c-e"><span class="w1">—</span></span>                 </span><span class="nt">modalGap：面板与正文之间 1 行</span></div>
+<div class="r"><span class="ln">17</span><span class="tx">   <span class="c-palt"><span class="c-W"> </span><span class="c-w"><span class="w1">✎</span> <span class="w2">待</span><span class="w2">审</span><span class="w2">批</span></span> <span class="c-f"><span class="w1">·</span></span> <span class="c-s">internal/llm/retry.go</span>                               <span class="c-m">+9 <span class="w1">−</span>3</span> <span class="c-f"><span class="w1">·</span> 3 <span class="w2">块</span> <span class="w1">·</span> <span class="w2">已</span><span class="w2">选</span> 1</span>  </span>     <span class="c-sb"> </span>                        </span><span class="nt">面板标题带：文件名 + 统计</span></div>
+<div class="r"><span class="ln">18</span><span class="tx">   <span class="c-pb"><span class="c-W"> </span><span class="c-m">@@ -14,8 +14,12 @@ func backoff</span>                                           <span class="c-o">[x]</span> <span class="c-f"><span class="w2">块</span> 1/3</span>  </span>     <span class="c-sb"> </span> <span class="c-m"><span class="w1">▾</span> <span class="w2">能</span><span class="w2">力</span></span>                 </span><span class="nt">hunk 头 + 勾选框（已选）</span></div>
+<div class="r"><span class="ln">19</span><span class="tx">   <span class="c-pb"><span class="c-W"> </span>  if attempt &lt;= 0 {                                                                   </span>     <span class="c-sb"> </span> <span class="w2">内</span><span class="w2">置</span> 14 <span class="w1">·</span> MCP 3        </span><span class="nt">diff 上下文行</span></div>
+<div class="r"><span class="ln">20</span><span class="tx">   <span class="c-pb"><span class="c-W"> </span>      return 0                                                                        </span>     <span class="c-sb"> </span> <span class="w2">技</span><span class="w2">能</span> 9<span class="w2">（</span><span class="w2">仅</span><span class="w2">手</span><span class="w2">动</span> 2<span class="w2">）</span>     </span><span class="nt">diff 上下文行</span></div>
+<div class="r"><span class="ln">21</span><span class="tx">   <span class="c-pb"><span class="c-W"> </span>  }                                                                                   </span>     <span class="c-sb"> </span>                        </span><span class="nt">diff 上下文行</span></div>
+<div class="r"><span class="ln">22</span><span class="tx">   <span class="c-pdel"><span class="c-W"> </span><span class="c-d">- d := time.Duration(attempt) * baseDelay</span>                                             </span>     <span class="c-sb"> </span>                        </span><span class="nt">删行：底 #241417 · 字 del</span></div>
+<div class="r"><span class="ln">23</span><span class="tx">   <span class="c-padd"><span class="c-W"> </span><span class="c-a">+ d := baseDelay &lt;&lt; (attempt - 1)</span>                                                     </span>     <span class="c-sb"> </span>                        </span><span class="nt">增行：底 #12201a · 字 add</span></div>
+<div class="r"><span class="ln">24</span><span class="tx">   <span class="c-padd"><span class="c-W"> </span><span class="c-a">+ if d &gt; maxDelay {</span>                                                                   </span>     <span class="c-sb"> </span>                        </span><span class="nt">增行</span></div>
+<div class="r"><span class="ln">25</span><span class="tx">   <span class="c-padd"><span class="c-W"> </span><span class="c-a">+     d = maxDelay</span>                                                                    </span>     <span class="c-sb"> </span>                        </span><span class="nt">增行</span></div>
+<div class="r"><span class="ln">26</span><span class="tx">   <span class="c-padd"><span class="c-W"> </span><span class="c-a">+ }</span>                                                                                   </span>     <span class="c-sb"> </span>                        </span><span class="nt">增行</span></div>
+<div class="r"><span class="ln">27</span><span class="tx">   <span class="c-pb"><span class="c-W"> </span>  return d + jitter(d)                                                                </span>     <span class="c-sb"> </span>                        </span><span class="nt">上下文行</span></div>
+<div class="r"><span class="ln">28</span><span class="tx">   <span class="c-pb"><span class="c-W"> </span><span class="c-m">@@ -31,6 +35,9 @@ func jitter</span>                                             <span class="c-f">[ ] <span class="w2">块</span> 2/3</span>  </span>     <span class="c-sb"> </span>                        </span><span class="nt">第二个 hunk 头（未勾选）</span></div>
+<div class="r"><span class="ln">29</span><span class="tx">   <span class="c-pdel"><span class="c-W"> </span><span class="c-d">- return time.Duration(rand.Int63n(int64(d)))</span>                                         </span>     <span class="c-sb"> </span>                        </span><span class="nt">删行</span></div>
+<div class="r"><span class="ln">30</span><span class="tx">   <span class="c-padd"><span class="c-W"> </span><span class="c-a">+ if d &lt;= 0 {</span>                                                                         </span>     <span class="c-sb"> </span>                        </span><span class="nt">增行</span></div>
+<div class="r"><span class="ln">31</span><span class="tx">   <span class="c-padd"><span class="c-W"> </span><span class="c-a">+     return 0</span>                                                                        </span>     <span class="c-sb"> </span>                        </span><span class="nt">增行</span></div>
+<div class="r"><span class="ln">32</span><span class="tx">   <span class="c-padd"><span class="c-W"> </span><span class="c-a">+ }</span>                                                                                   </span>     <span class="c-sb"> </span>                        </span><span class="nt">增行</span></div>
+<div class="r"><span class="ln">33</span><span class="tx">   <span class="c-padd"><span class="c-W"> </span><span class="c-a">+ return time.Duration(rand.Int63n(int64(d)))</span>                                         </span>     <span class="c-sb"> </span>                        </span><span class="nt">增行</span></div>
+<div class="r"><span class="ln">34</span><span class="tx">   <span class="c-pb"><span class="c-W"> </span><span class="c-f"><span class="w1">…</span> <span class="w2">还</span><span class="w2">有</span> 1 <span class="w2">块</span> <span class="w1">·</span> pgdn <span class="w2">继</span><span class="w2">续</span></span>                                                               </span>     <span class="c-sb"> </span>                        </span><span class="nt">余量行：还剩几块</span></div>
+<div class="r"><span class="ln">35</span><span class="tx">   <span class="c-pb"><span class="c-W"> </span><span class="c-s"><span class="w1">▸</span></span> <span class="c-t">[enter]</span> <span class="c-s"><span class="w2">应</span><span class="w2">用</span><span class="w2">选</span><span class="w2">中</span> 1 <span class="w2">块</span></span> <span class="c-s"><span class="w1">◂</span></span>   <span class="c-f">[a] <span class="w2">本</span><span class="w2">会</span><span class="w2">话</span><span class="w2">同</span><span class="w2">类</span><span class="w2">都</span><span class="w2">批</span><span class="w2">准</span></span>   <span class="c-f">[n] <span class="w2">拒</span><span class="w2">绝</span></span>                           </span>     <span class="c-sb"> </span>                        </span><span class="nt">按钮行：焦点 ▸ ◂，三键同列</span></div>
+<div class="r"><span class="ln">36</span><span class="tx">   <span class="c-palt"><span class="c-W"> </span><span class="c-f">tab <span class="w2">切</span><span class="w2">换</span><span class="w2">按</span><span class="w2">钮</span> <span class="w1">·</span> space <span class="w2">勾</span><span class="w2">选</span> <span class="w1">·</span> <span class="w1">↑</span><span class="w1">↓</span> <span class="w2">翻</span><span class="w2">行</span> <span class="w1">·</span> v <span class="w2">退</span><span class="w2">出</span><span class="w2">逐</span><span class="w2">块</span> <span class="w1">·</span> esc <span class="w2">收</span><span class="w2">起</span></span>                           </span>     <span class="c-sb"> </span>                        </span><span class="nt">底栏：只写本面板的键</span></div>
+<div class="r"><span class="ln">37</span><span class="tx"><span class="c-bdc">-----------------------------------------------------------------------------------------------</span><span class="c-sb"> </span>                        </span><span class="nt">composer 顶边</span></div>
+<div class="r"><span class="ln">38</span><span class="tx"><span class="c-bbar"> </span> <span class="c-t"><span class="w2">顺</span><span class="w2">便</span><span class="w2">把</span> Mean <span class="w2">也</span><span class="w2">改</span><span class="w2">了</span></span><span class="c-cur"> </span>                                                                         <span class="c-bbar"> </span><span class="c-sb"> </span>                        </span><span class="nt">输入行：有草稿</span></div>
+<div class="r"><span class="ln">39</span><span class="tx"><span class="c-bbar"> </span> <span class="c-s">Build</span> <span class="c-f"><span class="w1">·</span></span> <span class="c-m">agnes-3.0-flash</span> <span class="c-f"><span class="w1">·</span></span> <span class="c-m"><span class="w2">内</span><span class="w2">嵌</span><span class="w2">运</span><span class="w2">行</span><span class="w2">时</span></span>                                    <span class="c-k">[<span class="w2">等</span><span class="w2">待</span><span class="w2">裁</span><span class="w2">决</span>]</span> <span class="c-m"><span class="w2">已</span><span class="w2">等</span> 42s</span> <span class="c-bbar"> </span><span class="c-sb"> </span>                        </span><span class="nt">框内底行</span></div>
+<div class="r"><span class="ln">40</span><span class="tx"><span class="c-t">~/code/api:master</span>                                            <span class="c-f">5.2k (16%) <span class="w1">·</span> $0.42   ctrl+p <span class="w2">命</span><span class="w2">令</span></span>  <span class="c-sb"> </span>                        </span><span class="nt">状态行：不重复面板的键</span></div>
+</div>
+  <ul class="after"><li>面板 20 行 = 标题 1 + 正文 18 + 底栏 1；正文 18 = 16 行 diff + 1 行余量 + 1 行按钮。</li><li>增删行整行底色（<code>#12201a / #241417</code>）+ 整行字色，不只染首字符。</li><li>侧栏在审批时不变——上下文占用会不会因这次写入而变化，正是要看的。</li><li>面板底栏只写自己的键；状态行只留位置与总量。</li></ul>
+</section>
 
-  <h2>4 · 窄屏 60 列（状态栏自动折叠）</h2>
-  <div class="term" style="max-width:620px">
-    <div class="chrome"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span class="name">60 列</span></div>
-    <div class="content">
-      <div class="conv">
-        <div class="turn" style="grid-template-columns:3.5ch 1fr"><div class="who you">你</div><div class="body">修边界</div></div>
-        <div class="tool" style="grid-template-columns:3.5ch 1fr auto"><div class="who">⚙</div><div><span class="name">read_file</span> stats.go</div><div class="meta">12 ms ✓</div></div>
-        <div class="turn" style="grid-template-columns:3.5ch 1fr"><div class="who ai">ai</div><div class="body">改好了，并补了空切片用例。<span class="caret"></span></div></div>
-      </div>
-    </div>
-    <div class="dock">
-      <div class="inputrow"><span class="prompt">›</span><span class="ph">输入…</span></div>
-      <div class="statusbar">
-        <div class="left"><span><span class="on">●</span></span><span class="cwd">api</span><span><span class="chip run">运行中</span></span><span>tsk_7a40 · 轮 3 · 排队 1</span></div>
-        <div class="right"><span>12.4k/32k</span><span class="hintline"><span class="k">enter</span> 发送<span class="sep">·</span><span class="k">esc</span> 取消<span class="sep">·</span><span class="k">?</span> 更多</span></div>
-      </div>
-    </div>
+<section class="screen" id="s-status">
+  <div class="sechead">
+    <span class="num">04</span><h2>/status 面板</h2>
+    <span class="dims">100 × 30</span>
+    <span class="check">行数 30/30 · 最宽 100/100</span>
   </div>
-  <div class="tagline">窄屏优先丢：token 分母、模型名（切到 <code>?</code> 面板看）；工作目录只留最后一段（<code>api</code>），状态 chip 与任务号永远保留。</div>
+  <p class="seclede">同一套面板骨架：标题带 + 正文 + 底栏 + 左侧 1 列色条。100 列没有侧栏，面板贴左栏居中。</p>
+  <div class="frame" style="--w:100">
+<div class="r"><span class="ln">1</span><span class="tx"><span class="c-rail"><span class="c-m">*</span> <span class="c-s"><span class="w2">修</span><span class="w2">登</span><span class="w2">录</span><span class="w2">超</span><span class="w2">时</span></span>  <span class="c-f">+</span>                                                                                     </span></span><span class="nt">标签栏</span></div>
+<div class="r"><span class="ln">2</span><span class="tx">                                                                                                    </span><span class="nt">空行</span></div>
+<div class="r"><span class="ln">3</span><span class="tx">  <span class="c-s">Build</span> <span class="c-f"><span class="w1">·</span></span> <span class="c-m">agnes-3.0-flash</span> <span class="c-f"><span class="w1">·</span></span> <span class="c-m"><span class="w2">内</span><span class="w2">嵌</span><span class="w2">运</span><span class="w2">行</span><span class="w2">时</span></span> <span class="c-f"><span class="w1">·</span> 12.4s <span class="w1">·</span> 196 tok/s</span>                                          </span><span class="nt">回合头</span></div>
+<div class="r"><span class="ln">4</span><span class="tx"><span class="c-ubg"><span class="c-ub"> </span>  /status                                                                                          </span></span><span class="nt">用户消息块：/status 也走对话</span></div>
+<div class="r"><span class="ln">5</span><span class="tx">                                                                                                    </span><span class="nt">空行</span></div>
+<div class="r"><span class="ln">6</span><span class="tx">  <span class="c-m">+ 0 <span class="w2">次</span><span class="w2">工</span><span class="w2">具</span> <span class="w1">·</span> <span class="w2">只</span><span class="w2">读</span><span class="w2">面</span><span class="w2">板</span></span>                                                                   <span class="c-f">esc <span class="w2">返</span><span class="w2">回</span></span>  </span><span class="nt">活动摘要：只读，无工具</span></div>
+<div class="r"><span class="ln">7</span><span class="tx">                                                                                                    </span><span class="nt">空行</span></div>
+<div class="r"><span class="ln">8</span><span class="tx">                                                                                                    </span><span class="nt">modalGap</span></div>
+<div class="r"><span class="ln">9</span><span class="tx">      <span class="c-palt"><span class="c-ab"> </span><span class="c-k"><span class="w1">ⓘ</span> <span class="w2">运</span><span class="w2">行</span><span class="w2">时</span></span> <span class="c-f"><span class="w1">·</span> jiaoag 0.1.0-dev</span>                                                     <span class="c-f"><span class="w2">只</span><span class="w2">读</span></span>  </span>       </span><span class="nt">面板标题带：左主语 / 右属性</span></div>
+<div class="r"><span class="ln">10</span><span class="tx">      <span class="c-pb"><span class="c-ab"> </span><span class="c-f"><span class="w2">工</span><span class="w2">作</span><span class="w2">区</span>      </span><span class="c-t">~/code/api</span>                                                                </span>       </span><span class="nt">字段 1：工作区（~ 缩写）</span></div>
+<div class="r"><span class="ln">11</span><span class="tx">      <span class="c-pb"><span class="c-ab"> </span><span class="c-f"><span class="w2">运</span><span class="w2">行</span><span class="w2">时</span>      </span><span class="c-t">mac <span class="w1">·</span> pid 4128 <span class="w1">·</span> 09:12 <span class="w2">启</span><span class="w2">动</span></span> <span class="c-f"><span class="w1">·</span> 2h14m</span>                                       </span>       </span><span class="nt">字段 2：host:pid:启动时刻</span></div>
+<div class="r"><span class="ln">12</span><span class="tx">      <span class="c-pb"><span class="c-ab"> </span><span class="c-f"><span class="w2">策</span><span class="w2">略</span>        </span><span class="c-t">builtin-5</span> <span class="c-f"><span class="w1">·</span> 18 <span class="w2">条</span><span class="w2">规</span><span class="w2">则</span> <span class="w1">·</span> a3f19c2b7e01</span>                                      </span>       </span><span class="nt">字段 3：版本 / 规则数 / 指纹</span></div>
+<div class="r"><span class="ln">13</span><span class="tx">      <span class="c-pb"><span class="c-ab"> </span><span class="c-f"><span class="w2">执</span><span class="w2">行</span>        </span><span class="c-t">direct</span> <span class="c-f"><span class="w2">（</span><span class="w2">无</span><span class="w2">沙</span><span class="w2">箱</span><span class="w2">）</span></span>                                                         </span>       </span><span class="nt">字段 4：一句人话解释</span></div>
+<div class="r"><span class="ln">14</span><span class="tx">      <span class="c-pb"><span class="c-ab"> </span><span class="c-f"><span class="w2">写</span><span class="w2">入</span><span class="w2">审</span><span class="w2">批</span>    </span><span class="c-t">workspace</span> <span class="c-f"><span class="w1">·</span> <span class="w2">工</span><span class="w2">作</span><span class="w2">区</span><span class="w2">与</span><span class="w2">临</span><span class="w2">时</span><span class="w2">目</span><span class="w2">录</span><span class="w2">免</span><span class="w2">审</span></span>                                          </span>       </span><span class="nt">字段 5：决定要不要弹 diff</span></div>
+<div class="r"><span class="ln">15</span><span class="tx">      <span class="c-pb"><span class="c-ab"> </span><span class="c-f"><span class="w2">项</span><span class="w2">目</span><span class="w2">扩</span><span class="w2">展</span>    </span><span class="c-t">ask</span> <span class="c-f"><span class="w1">·</span> <span class="w2">检</span><span class="w2">测</span><span class="w2">到</span> AGENTS.md<span class="w2">，</span><span class="w2">尚</span><span class="w2">未</span><span class="w2">确</span><span class="w2">认</span></span>                                          </span>       </span><span class="nt">字段 6：为什么 AGENTS.md 没生效</span></div>
+<div class="r"><span class="ln">16</span><span class="tx">      <span class="c-pb"><span class="c-ab"> </span><span class="c-f"><span class="w2">预</span><span class="w2">算</span>        </span><span class="c-t">12 <span class="w2">轮</span><span class="w2">上</span><span class="w2">限</span> <span class="w1">·</span> <span class="w2">并</span><span class="w2">发</span> 2 <span class="w1">·</span> <span class="w2">上</span><span class="w2">下</span><span class="w2">文</span> 32k</span>                                           </span>       </span><span class="nt">字段 7：三个预算合成一行</span></div>
+<div class="r"><span class="ln">17</span><span class="tx">      <span class="c-pb"><span class="c-ab"> </span><span class="c-f"><span class="w2">工</span><span class="w2">具</span>        </span><span class="c-t"><span class="w2">内</span><span class="w2">置</span> 14 <span class="w1">·</span> MCP 3 <span class="w2">台</span> <span class="w1">·</span> <span class="w2">插</span><span class="w2">件</span> 0</span>                                               </span>       </span><span class="nt">字段 8：能力来源计数</span></div>
+<div class="r"><span class="ln">18</span><span class="tx">      <span class="c-pb"><span class="c-ab"> </span><span class="c-f"><span class="w2">技</span><span class="w2">能</span>        </span><span class="c-t">9 <span class="w2">个</span></span> <span class="c-f"><span class="w2">（</span><span class="w2">仅</span><span class="w2">手</span><span class="w2">动</span> 2<span class="w2">）</span></span>                                                         </span>       </span><span class="nt">字段 9：总数 + 仅手动数</span></div>
+<div class="r"><span class="ln">19</span><span class="tx">      <span class="c-pb"><span class="c-ab"> </span><span class="c-f"><span class="w2">本</span><span class="w2">会</span><span class="w2">话</span><span class="w2">放</span><span class="w2">行</span>  </span><span class="c-t"><span class="w2">写</span><span class="w2">入</span> internal/llm <span class="w2">同</span><span class="w2">类</span></span> <span class="c-f"><span class="w1">·</span> </span><span class="c-w">30 <span class="w2">分</span><span class="w2">钟</span><span class="w2">后</span><span class="w2">过</span><span class="w2">期</span></span>                                    </span>       </span><span class="nt">字段 10：临期用 warn</span></div>
+<div class="r"><span class="ln">20</span><span class="tx">      <span class="c-pb"><span class="c-ab"> </span><span class="c-f"><span class="w2">数</span><span class="w2">据</span><span class="w2">库</span>      </span><span class="c-f">~/Library/Application Support/jiaoag/jiaoag.db</span>                            </span>       </span><span class="nt">字段 11：路径压暗</span></div>
+<div class="r"><span class="ln">21</span><span class="tx">      <span class="c-pb"><span class="c-ab"> </span>                                                                                      </span>       </span><span class="nt">空行</span></div>
+<div class="r"><span class="ln">22</span><span class="tx">      <span class="c-pb"><span class="c-ab"> </span><span class="c-f"><span class="w2">更</span><span class="w2">多</span>        </span><span class="c-f">/mcp <span class="w1">·</span> /ps <span class="w1">·</span> /allow <span class="w1">·</span> /sessions</span>                                           </span>       </span><span class="nt">出口：相关面板</span></div>
+<div class="r"><span class="ln">23</span><span class="tx">      <span class="c-pb"><span class="c-ab"> </span>                                                                                      </span>       </span><span class="nt">空行 · 面板余量</span></div>
+<div class="r"><span class="ln">24</span><span class="tx">      <span class="c-pb"><span class="c-ab"> </span>                                                                                      </span>       </span><span class="nt">空行 · 面板余量</span></div>
+<div class="r"><span class="ln">25</span><span class="tx">      <span class="c-pb"><span class="c-ab"> </span>                                                                                      </span>       </span><span class="nt">空行 · 面板余量</span></div>
+<div class="r"><span class="ln">26</span><span class="tx">      <span class="c-palt"><span class="c-ab"> </span><span class="c-f">r <span class="w2">刷</span><span class="w2">新</span> <span class="w1">·</span> esc <span class="w2">关</span><span class="w2">闭</span></span>                                                                     </span>       </span><span class="nt">底栏：只有这个面板的键</span></div>
+<div class="r"><span class="ln">27</span><span class="tx"><span class="c-bdc">----------------------------------------------------------------------------------------------------</span></span><span class="nt">composer 顶边</span></div>
+<div class="r"><span class="ln">28</span><span class="tx"><span class="c-bbar"> </span> <span class="c-f"><span class="w2">面</span><span class="w2">板</span><span class="w2">打</span><span class="w2">开</span><span class="w2">中</span><span class="w2">，</span>esc <span class="w2">返</span><span class="w2">回</span></span><span class="c-cur"> </span>                                                                            <span class="c-bbar"> </span></span><span class="nt">输入行：占位，不可编辑</span></div>
+<div class="r"><span class="ln">29</span><span class="tx"><span class="c-bbar"> </span> <span class="c-s">Build</span> <span class="c-f"><span class="w1">·</span></span> <span class="c-m">agnes-3.0-flash</span> <span class="c-f"><span class="w1">·</span></span> <span class="c-m"><span class="w2">内</span><span class="w2">嵌</span><span class="w2">运</span><span class="w2">行</span><span class="w2">时</span></span>                                                    <span class="c-f">esc <span class="w2">返</span><span class="w2">回</span></span> <span class="c-bbar"> </span></span><span class="nt">框内底行</span></div>
+<div class="r"><span class="ln">30</span><span class="tx"><span class="c-t">~/code/api:master</span>                                                 <span class="c-f">5.2k (16%) <span class="w1">·</span> $0.42   ctrl+p <span class="w2">命</span><span class="w2">令</span></span>  </span><span class="nt">状态行</span></div>
+</div>
+  <ul class="after"><li>正文 16 行 = 11 个字段 + 1 空行 + 1 条出口 + 余量；空值不占行。</li><li>标签列固定 12 列（按显示宽度补齐），值在值列里折，标签不移位。</li><li>只读面板的色条用中性灰，不用 accent——这一版界面几乎没有装饰色。</li></ul>
+</section>
 
-  <h2>5 · 全屏 vs 内联：状态栏“钉底”的两种实现</h2>
-  <div class="grid2">
-    <div class="note">
-      <ul>
-        <li><b>全屏（alternate screen，vim/htop 那种）</b>：状态栏真正固定在终端最底行，内容区自己滚动（pgup/pgdn、鼠标滚轮）。代价是退出后 scrollback 里没有对话记录，复制长输出要靠内置选择或 <code>jiaoag events</code>。</li>
-        <li><b>内联（默认，保留 scrollback）</b>：状态栏钉在当前渲染块的底部——视觉上仍在最下方，但随着内容增长会往下推，终端自身可回滚。</li>
-      </ul>
-      <p class="tagline">实现上 bubbletea v2 用 <code>View.AltScreen</code> 切换，不需要额外依赖。建议：默认内联，<code>Ctrl+F</code>（或配置 <code>tui.fullscreen: true</code>）切全屏；全屏时状态栏与输入框永远贴底。</p>
-    </div>
-    <div class="term" style="min-height:320px">
-      <div class="chrome"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span class="name">全屏：状态栏贴终端底行</span></div>
-      <div class="content" style="display:flex; flex-direction:column; justify-content:space-between;">
-        <div class="conv">
-          <div class="turn"><div class="who you">你</div><div class="body">重构 config 包</div></div>
-          <div class="tool"><div class="who">⚙</div><div><span class="name">glob</span> **/*.go  <span style="color:#39414d">·</span>  214 个</div><div class="meta">31 ms ✓</div></div>
-          <div class="tool"><div class="who">⚙</div><div><span class="name">read_file</span> internal/config/config.go</div><div class="meta">11 ms ✓</div></div>
-          <div class="turn"><div class="who ai">jiaoag</div><div class="body">先看 4 个文件的结构再动手。<span class="caret"></span></div></div>
-        </div>
-        <div class="tagline" style="text-align:center; padding-bottom:10px;">↑ 内容区在这块空间内滚动</div>
-      </div>
-      <div class="dock">
-        <div class="inputrow"><span class="prompt">›</span><span class="ph">输入…</span></div>
-        <div class="statusbar">
-          <div class="left"><span><span class="on">●</span> 已连接</span><span class="cwd">~/code/api</span><span><span class="chip run">运行中</span></span><span>tsk_7a408a · 轮 6</span></div>
-          <div class="right"><span class="model">agnes/agnes-3.0-flash</span><span>18.2k/32k</span><span class="hintline"><span class="k">enter</span> 发送<span class="sep">·</span><span class="k">pgup/pgdn</span> 滚动<span class="sep">·</span><span class="k">?</span> 键位<span class="sep">·</span><span class="k">ctrl+f</span> 退出全屏</span></div>
-        </div>
-      </div>
-    </div>
+<section class="screen" id="s-narrow">
+  <div class="sechead">
+    <span class="num">05</span><h2>窄屏 80 × 24</h2>
+    <span class="dims">80 × 24</span>
+    <span class="check">行数 24/24 · 最宽 80/80</span>
   </div>
+  <p class="seclede">最小可用尺寸：侧栏隐藏、标签栏隐藏、状态行只剩位置与总量；其余规则一模一样。</p>
+  <div class="frame" style="--w:80">
+<div class="r"><span class="ln">1</span><span class="tx">  <span class="c-s">Build</span> <span class="c-f"><span class="w1">·</span></span> <span class="c-m">agnes-3.0-flash</span> <span class="c-f"><span class="w1">·</span> 12.4s <span class="w1">·</span> 196 tok/s</span>                                   </span><span class="nt">回合头：80 列丢供应商</span></div>
+<div class="r"><span class="ln">2</span><span class="tx"><span class="c-ubg"><span class="c-ub"> </span>  <span class="w2">把</span> stats.Sum <span class="w2">的</span><span class="w2">循</span><span class="w2">环</span><span class="w2">边</span><span class="w2">界</span><span class="w2">修</span><span class="w2">掉</span><span class="w2">，</span>                                                </span></span><span class="nt">用户消息第 1 行（软折行）</span></div>
+<div class="r"><span class="ln">3</span><span class="tx"><span class="c-ubg"><span class="c-ub"> </span>  <span class="w2">再</span><span class="w2">补</span><span class="w2">一</span><span class="w2">个</span><span class="w2">空</span><span class="w2">切</span><span class="w2">片</span><span class="w2">用</span><span class="w2">例</span>                                                           </span></span><span class="nt">续行：同一块，底色不断</span></div>
+<div class="r"><span class="ln">4</span><span class="tx">                                                                                </span><span class="nt">空行</span></div>
+<div class="r"><span class="ln">5</span><span class="tx">  <span class="c-m">+ 3 <span class="w2">次</span><span class="w2">命</span><span class="w2">令</span> <span class="w1">·</span> 1 <span class="w2">次</span><span class="w2">编</span><span class="w2">辑</span> <span class="w1">·</span> 1 <span class="w2">次</span><span class="w2">思</span><span class="w2">考</span></span>                                      <span class="c-f">ctrl+o</span>  </span><span class="nt">活动摘要：入口缩成 ctrl+o</span></div>
+<div class="r"><span class="ln">6</span><span class="tx">                                                                                </span><span class="nt">空行</span></div>
+<div class="r"><span class="ln">7</span><span class="tx">  <span class="w2">修</span><span class="w2">好</span><span class="w2">了</span><span class="w2">：</span><span class="w2">循</span><span class="w2">环</span><span class="w2">改</span><span class="w2">回</span> <span class="c-m">i &lt; len(nums)</span><span class="w2">，</span><span class="w2">空</span><span class="w2">切</span><span class="w2">片</span><span class="w2">不</span><span class="w2">再</span><span class="w2">漏</span><span class="w2">最</span><span class="w2">后</span><span class="w2">一</span><span class="w2">个</span><span class="w2">。</span>                        </span><span class="nt">正文</span></div>
+<div class="r"><span class="ln">8</span><span class="tx">                                                                                </span><span class="nt">空行</span></div>
+<div class="r"><span class="ln">9</span><span class="tx">  1. <span class="w2">补</span><span class="w2">了</span> <span class="c-m">TestSumEmpty</span><span class="w2">，</span><span class="w2">断</span><span class="w2">言</span><span class="w2">改</span><span class="w2">成</span><span class="w2">表</span><span class="w2">驱</span><span class="w2">动</span>                                          </span><span class="nt">列表</span></div>
+<div class="r"><span class="ln">10</span><span class="tx">  2. <span class="w2">文</span><span class="w2">档</span><span class="w2">在</span> <span class="c-ok">docs/stats.md</span> <span class="w2">同</span><span class="w2">步</span>                                                  </span><span class="nt">路径绿</span></div>
+<div class="r"><span class="ln">11</span><span class="tx">                                                                                </span><span class="nt">空行</span></div>
+<div class="r"><span class="ln">12</span><span class="tx"><span class="c-cbg"> <span class="c-f">go</span>                                                                             </span></span><span class="nt">代码块：首行语言标签</span></div>
+<div class="r"><span class="ln">13</span><span class="tx"><span class="c-cbg"> <span class="c-t">for i := 0; i &lt; len(nums); i++ {</span>                                               </span></span><span class="nt">代码块：80 列也只裁不折</span></div>
+<div class="r"><span class="ln">14</span><span class="tx"><span class="c-cbg"> <span class="c-t">    total += nums[i]</span>                                                           </span></span><span class="nt">代码块</span></div>
+<div class="r"><span class="ln">15</span><span class="tx"><span class="c-cbg"> <span class="c-t">}</span>                                                                              </span></span><span class="nt">代码块底</span></div>
+<div class="r"><span class="ln">16</span><span class="tx">                                                                                </span><span class="nt">空行</span></div>
+<div class="r"><span class="ln">17</span><span class="tx">  <span class="w2">失</span><span class="w2">败</span><span class="w2">分</span><span class="w2">支</span><span class="w2">也</span><span class="w2">覆</span><span class="w2">盖</span><span class="w2">了</span><span class="w2">：</span><span class="c-m">len==0</span> <span class="w2">返</span><span class="w2">回</span> 0<span class="w2">。</span>                                             </span><span class="nt">正文</span></div>
+<div class="r"><span class="ln">18</span><span class="tx">  <span class="w2">下</span><span class="w2">一</span><span class="w2">个</span><span class="w2">改</span><span class="w2">动</span><span class="w2">在</span> <span class="c-ok">stats/mean.go</span><span class="w2">，</span><span class="w2">等</span><span class="w2">你</span><span class="w2">点</span><span class="w2">头</span><span class="w2">。</span>                                        </span><span class="nt">正文：路径绿</span></div>
+<div class="r"><span class="ln">19</span><span class="tx">                                                                                </span><span class="nt">空行 · 内容区最后一行（avail = 19）</span></div>
+<div class="r"><span class="ln">20</span><span class="tx">                                                                                </span><span class="nt">gap</span></div>
+<div class="r"><span class="ln">21</span><span class="tx"><span class="c-bdc">--------------------------------------------------------------------------------</span></span><span class="nt">composer 顶边</span></div>
+<div class="r"><span class="ln">22</span><span class="tx"><span class="c-bbar"> </span> <span class="c-t"><span class="w2">顺</span><span class="w2">便</span><span class="w2">把</span> Mean <span class="w2">也</span><span class="w2">改</span><span class="w2">了</span></span><span class="c-cur"> </span>                                                          <span class="c-bbar"> </span></span><span class="nt">输入行</span></div>
+<div class="r"><span class="ln">23</span><span class="tx"><span class="c-bbar"> </span> <span class="c-s">Build</span> <span class="c-f"><span class="w1">·</span></span> <span class="c-m">agnes-3.0-flash</span>                                          <span class="c-k">[<span class="w2">运</span><span class="w2">行</span><span class="w2">中</span>]</span> <span class="c-m">3s</span> <span class="c-bbar"> </span></span><span class="nt">框内底行：再窄就只留 agent/模型 + 状态</span></div>
+<div class="r"><span class="ln">24</span><span class="tx"><span class="c-t">~/code/api:master</span>                              <span class="c-f"><span class="w1">↓</span> 1 <span class="w2">子</span><span class="w2">代</span><span class="w2">理</span> <span class="w1">·</span> 5.2k (16%) <span class="w1">·</span> $0.42</span>  </span><span class="nt">状态行：丢 ctrl+p，保留子代理与用量</span></div>
+</div>
+  <ul class="after"><li>80 列放弃：侧栏（上下文/MCP/模型表）、标签栏、供应商名、tok/s、<code>ctrl+p</code> 提示。</li><li>80 列保留：回合头、用户块底色与竖线、活动摘要、列表与代码块、路径绿、状态行。</li><li>代码块永远「横向裁」而不是折行——折行会把缩进读成语法，比截断更误导。</li></ul>
+</section>
 
-  <h2>6 · 调色板</h2>
-  <div class="palette">
-    <div class="sw"><div class="c" style="background:#56b6c2"></div><div class="l"><b>accent</b>提示符 · 焦点 · 选中</div></div>
-    <div class="sw"><div class="c" style="background:#98c379"></div><div class="l"><b>ok</b>成功 · diff 增 · 已连接</div></div>
-    <div class="sw"><div class="c" style="background:#e5c07b"></div><div class="l"><b>warn</b>等待审批 · 排队 · 高用量</div></div>
-    <div class="sw"><div class="c" style="background:#e06c75"></div><div class="l"><b>err</b>失败 · diff 删 · 断线</div></div>
-    <div class="sw"><div class="c" style="background:#7f848e"></div><div class="l"><b>muted</b>元信息 · 计数 · 路径</div></div>
-    <div class="sw"><div class="c" style="background:#e6e6e6"></div><div class="l"><b>strong</b>角色 · 标题 · 当前项</div></div>
-    <div class="sw"><div class="c" style="background:#0d1117;border-bottom:1px solid #222a35"></div><div class="l"><b>bg</b>0d1117 · 状态栏 141a23</div></div>
-    <div class="sw"><div class="c" style="background:linear-gradient(90deg,rgba(152,195,121,.35),rgba(224,108,117,.35))"></div><div class="l"><b>diff</b>增/删 整行底色</div></div>
+<section class="screen" id="s-anatomy">
+  <div class="sechead">
+    <span class="num">06a</span><h2>组件解剖 · 100 × 14</h2>
+    <span class="dims">100 × 14</span>
+    <span class="check">行数 14/14 · 最宽 100/100</span>
   </div>
-  <div class="note" style="margin-top:14px">
-    256 色：accent 44、ok 78、warn 214、err 203、muted 245。16 色降级用 cyan/green/yellow/red/brblack/white。状态栏底纹只比正文深一档，避免“两个界面”的割裂感。
-  </div>
+  <p class="seclede">放大到列级：左竖边在列 1，正文列 3，用户块正文列 4，右缘统一收到 W−2。</p>
+  <div class="frame" style="--w:100">
+<div class="r"><span class="ln">1</span><span class="tx">  <span class="c-s">Build</span> <span class="c-f"><span class="w1">·</span></span> <span class="c-m">agnes-3.0-flash</span> <span class="c-f"><span class="w1">·</span> 12.4s <span class="w1">·</span> 196 tok/s</span>                                                       </span><span class="nt">① 回合头：muted，缩进 2</span></div>
+<div class="r"><span class="ln">2</span><span class="tx"><span class="c-ubg"><span class="c-ub"> </span>  <span class="w2">把</span> stats.Sum <span class="w2">的</span><span class="w2">循</span><span class="w2">环</span><span class="w2">边</span><span class="w2">界</span><span class="w2">修</span><span class="w2">掉</span>                                                                      </span></span><span class="nt">② 用户块：竖线列 1，正文列 4</span></div>
+<div class="r"><span class="ln">3</span><span class="tx">                                                                                                    </span><span class="nt">③ 块间 1 行，块内 0 行</span></div>
+<div class="r"><span class="ln">4</span><span class="tx">  <span class="c-m">+ 3 <span class="w2">次</span><span class="w2">命</span><span class="w2">令</span> <span class="w1">·</span> 1 <span class="w2">次</span><span class="w2">编</span><span class="w2">辑</span> <span class="w1">·</span> 1 <span class="w2">次</span><span class="w2">思</span><span class="w2">考</span> <span class="w1">·</span> 1.2s</span>                                              <span class="c-f">ctrl+o <span class="w2">展</span><span class="w2">开</span></span>  </span><span class="nt">④ 右侧入口贴左栏右缘（列 93）</span></div>
+<div class="r"><span class="ln">5</span><span class="tx">  <span class="c-m">1.</span> <span class="w2">补</span><span class="w2">了</span> <span class="c-m">TestSumEmpty</span><span class="w2">，</span><span class="w2">断</span><span class="w2">言</span><span class="w2">改</span><span class="w2">成</span><span class="w2">表</span><span class="w2">驱</span><span class="w2">动</span>                                                              </span><span class="nt">⑤ 正文列 3；行内码淡底</span></div>
+<div class="r"><span class="ln">6</span><span class="tx">                                                                                                    </span><span class="nt">空行</span></div>
+<div class="r"><span class="ln">7</span><span class="tx"><span class="c-cbg"> <span class="c-f">go</span>                                                                                                 </span></span><span class="nt">⑥ 代码块：首行语言标签，整块 surface 底</span></div>
+<div class="r"><span class="ln">8</span><span class="tx"><span class="c-cbg"> <span class="c-t">    total += nums[i]</span>                                                                               </span></span><span class="nt">代码块正文：缩进 4</span></div>
+<div class="r"><span class="ln">9</span><span class="tx"><span class="c-cbg"> <span class="c-t">}</span>                                                                                                  </span></span><span class="nt">代码块底</span></div>
+<div class="r"><span class="ln">10</span><span class="tx">                                                                                                    </span><span class="nt">内容区最后一行（avail 8）</span></div>
+<div class="r"><span class="ln">11</span><span class="tx">                                                                                                    </span><span class="nt">gap 1 行</span></div>
+<div class="r"><span class="ln">12</span><span class="tx"><span class="c-bdc">----------------------------------------------------------------------------------------------------</span></span><span class="nt">⑦ 顶边 = ASCII `-`，border 色</span></div>
+<div class="r"><span class="ln">13</span><span class="tx"><span class="c-bbar"> </span> <span class="c-t"><span class="w2">再</span><span class="w2">补</span><span class="w2">一</span><span class="w2">个</span><span class="w2">空</span><span class="w2">切</span><span class="w2">片</span><span class="w2">用</span><span class="w2">例</span></span><span class="c-cur"> </span>                                                                              <span class="c-bbar"> </span></span><span class="nt">⑧ 左竖边列 1（更亮）+ 正文列 3</span></div>
+<div class="r"><span class="ln">14</span><span class="tx"><span class="c-bbar"> </span> <span class="c-s">Build</span> <span class="c-f"><span class="w1">·</span></span> <span class="c-m">agnes-3.0-flash</span> <span class="c-f"><span class="w1">·</span></span> <span class="c-m"><span class="w2">内</span><span class="w2">嵌</span><span class="w2">运</span><span class="w2">行</span><span class="w2">时</span></span>                                                 <span class="c-k">[<span class="w2">运</span><span class="w2">行</span><span class="w2">中</span>]</span> <span class="c-m">3s</span> <span class="c-bbar"> </span></span><span class="nt">⑨ 框内底行：状态/动作/计时</span></div>
+</div>
+  <ul class="after"><li>竖边是<b>一个背景着色的空格</b>，不是 box-drawing 字符：宽度恒为 1 列，没有 ambiguous width 风险。</li><li>composer 顶边与右竖边用 border（#2c2f36），左竖边用 borderBright（#4b515b）——只亮一档，不做彩色装饰。</li><li>三套左边缘：正文 3、用户块 4、侧栏 97——层级清楚，且都不靠字符宽度猜。</li></ul>
+</section>
 
-  <h2>7 · 审批按钮的焦点与降级</h2>
-  <div class="note">
-    <ul>
-      <li><b>三个按钮固定顺序</b>：批准一次 / 本会话内都批准 / 拒绝。默认焦点在「批准一次」，按 <code>tab</code> 顺序前移、<code>shift+tab</code> 后退、<code>←→</code> 同效，<code>enter</code> 执行当前焦点。</li>
-      <li><b>快捷键不废</b>：<code>y</code> / <code>a</code> / <code>n</code> 仍然直达对应动作，老习惯不用改；按钮上标出各自字母，一眼能对上。</li>
-      <li><b>拒绝键用 err 色</b>：焦点落在「拒绝」时边框与底色切成红色系，避免连按 <code>tab</code> 时手滑确认了拒绝。</li>
-      <li><b>无颜色降级</b>：<code>NO_COLOR</code> 或 16 色终端下，焦点用前后的 <code>▸ … ◂</code> 包裹 + 反显表示；按钮之间用两个空格分隔，仍然分得清三个槽。</li>
-      <li><b>逐块模式</b>：按 <code>v</code> 进入勾选后，底部按钮变成「应用选中块」/「取消」两个，<code>tab</code> 语义不变。</li>
-      <li><b>esc 不裁决</b>：只收起卡片回到对话视图（状态栏仍显示「等待审批」），避免误触把待办关掉；要拒绝请明确选「拒绝」或按 <code>n</code>。</li>
-    </ul>
+<section class="screen" id="s-act">
+  <div class="sechead">
+    <span class="num">06b</span><h2>活动摘要：折叠 / 展开 / 进行中</h2>
+    <span class="dims">组件样张 · 95 列（左栏）</span>
+    <span class="check">右段固定对齐到左栏右缘</span>
   </div>
+  <p class="seclede">默认只有第一行。展开后成员行 = 缩进 4 + 工具名（左列 12 列）+ 参数 + 右对齐状态；
+  失败、拒绝、思考都挂在同一组里，不再各自占行。</p>
+  <div class="frame" style="--w:95">
+<div class="r"><span class="ln">1</span><span class="tx">  <span class="c-m">+ 3 <span class="w2">次</span><span class="w2">命</span><span class="w2">令</span> <span class="w1">·</span> 1 <span class="w2">次</span><span class="w2">编</span><span class="w2">辑</span> <span class="w1">·</span> 1 <span class="w2">次</span><span class="w2">思</span><span class="w2">考</span> <span class="w1">·</span> 1.2s</span>                                         <span class="c-f">ctrl+o <span class="w2">展</span><span class="w2">开</span></span>  </span><span class="nt">折叠：默认态，永远 1 行</span></div>
+<div class="r"><span class="ln">2</span><span class="tx">  <span class="c-f">  read_file  </span> <span class="c-m">stats/stats.go</span>                                                          <span class="c-o"><span class="w1">✔</span></span> <span class="c-f"> 12ms</span></span><span class="nt">展开：成员行 = 名 4 列 + 参数 + 右状态</span></div>
+<div class="r"><span class="ln">3</span><span class="tx">  <span class="c-f">  edit_file  </span> <span class="c-m">stats/stats.go</span>                                                        <span class="c-o"><span class="w1">✔</span></span> <span class="c-f"> <span class="w2">已</span><span class="w2">批</span><span class="w2">准</span></span></span><span class="nt">成员行：批准范围写在右段</span></div>
+<div class="r"><span class="ln">4</span><span class="tx">  <span class="c-f">  run_command</span> <span class="c-m"> go test ./stats/...</span>                                                    <span class="c-o"><span class="w1">✔</span></span> <span class="c-f"> 0.4s</span></span><span class="nt">成员行：命令只显示 argv</span></div>
+<div class="r"><span class="ln">5</span><span class="tx">  <span class="c-f">  <span class="w1">⋯</span> <span class="w2">思</span><span class="w2">考</span> </span> <span class="c-f"><span class="w2">（</span>418 <span class="w2">字</span><span class="w2">）</span></span>                                                              <span class="c-f">ctrl+t <span class="w2">展</span><span class="w2">开</span></span></span><span class="nt">思考也挂在同一组里</span></div>
+<div class="r"><span class="ln">6</span><span class="tx">  <span class="c-m">+ 2 <span class="w2">次</span><span class="w2">命</span><span class="w2">令</span> <span class="w1">·</span> 1 <span class="w2">次</span><span class="w2">读</span><span class="w2">取</span> <span class="w1">·</span> 0.6s</span>                                             <span class="c-k"><span class="w1">⠹</span> edit_file <span class="w2">进</span><span class="w2">行</span><span class="w2">中</span></span>  </span><span class="nt">进行中：右段给当前步骤</span></div>
+</div>
+  <ul class="after">
+    <li>计数行只用 <code>+</code> 起头：和截图一致，也让「这行是折叠的」有唯一记号。</li>
+    <li>成员行的右段（<code>✔ 12ms</code>）固定对齐，扫一列就能看出哪步慢、哪步失败。</li>
+    <li>展开状态是纯视图状态，不写回 <code>m.dialog</code>——回放与复制不受影响。</li>
+  </ul>
+</section>
 
-  <h2>8 · 落地顺序</h2>
-  <div class="note">
-    <ol>
-      <li><b>P0 骨架</b>：<code>internal/tui/style.go</code>（SGR token、NO_COLOR、显示宽度、截断）+ <code>View()</code> 重排为「内容 / 输入 / 状态栏 / 提示」四段，横线按视口宽。</li>
-      <li><b>P1 对话区</b>：gutter、工具调用折叠/展开、diff 整行着色、流式光标。</li>
-      <li><b>P2 状态栏</b>：窄屏折叠规则、上下文提示、<code>?</code> 键位面板、空状态与断线态。</li>
-      <li><b>P3 全屏模式</b>：<code>View.AltScreen</code> + 内部滚动（pgup/pgdn/滚轮）+ <code>ctrl+f</code> 切换。</li>
-      <li><b>P4 面板统一</b>：审批/队列/模型/技能/MCP 共用一套卡片渲染。</li>
-      <li><b>P5 回归</b>：60 / 80 / 120 列 golden 快照测试。</li>
-    </ol>
+<section class="screen" id="palette">
+  <div class="sechead">
+    <span class="num">06c</span><h2>调色板与 token</h2>
+    <span class="dims">14 token · 暗 / 亮 两套</span>
+    <span class="check">256 色 / 16 色 / NO_COLOR</span>
   </div>
+  <p class="seclede">这一版把 accent 退役了：界面上没有装饰色。绿 = 成功与路径，红 = 失败与不可用，
+  其余全部走灰阶。<code>NO_COLOR</code> 时全部 plain，布局一个字符都不变。</p>
+  <div class="palette"><div class="sw"><div class="swc" style="background:#101012"><span class="swl" style="background:#f6f7f8"></span></div><div class="swb"><div class="swn">canvas</div><div class="swv">终端默认（推荐 #0b0b0c） · 256 <b>—</b></div><div class="swu">画布。不画底，跟随用户主题</div><div class="swlt">亮色 终端默认</div></div></div>
+<div class="sw"><div class="swc" style="background:#191a1e"><span class="swl" style="background:#f2f3f4"></span></div><div class="swb"><div class="swn">surface</div><div class="swv">#191a1e · 256 <b>234</b></div><div class="swu">用户消息块、代码块、标签栏底</div><div class="swlt">亮色 #f2f3f4</div></div></div>
+<div class="sw"><div class="swc" style="background:#232529"><span class="swl" style="background:#e6e8ea"></span></div><div class="swb"><div class="swn">surfaceAlt</div><div class="swv">#232529 · 256 <b>236</b></div><div class="swu">行内代码底、选中行、面板标题带</div><div class="swlt">亮色 #e6e8ea</div></div></div>
+<div class="sw"><div class="swc" style="background:#2c2f36"><span class="swl" style="background:#c9ccd1"></span></div><div class="swb"><div class="swn">border</div><div class="swv">#2c2f36 · 256 <b>238</b></div><div class="swu">composer 顶边/右竖边、侧栏左界、面板边</div><div class="swlt">亮色 #c9ccd1</div></div></div>
+<div class="sw"><div class="swc" style="background:#4b515b"><span class="swl" style="background:#8f96a0"></span></div><div class="swb"><div class="swn">borderBright</div><div class="swv">#4b515b · 256 <b>241</b></div><div class="swu">composer 左竖边（比其余边亮一档）</div><div class="swlt">亮色 #8f96a0</div></div></div>
+<div class="sw"><div class="swc" style="background:#e8e8e8"><span class="swl" style="background:#17181a"></span></div><div class="swb"><div class="swn">text</div><div class="swv">#e8e8e8 · 256 <b>255</b></div><div class="swu">正文、列表、代码</div><div class="swlt">亮色 #17181a</div></div></div>
+<div class="sw"><div class="swc" style="background:#101012"><span class="swl" style="background:#f6f7f8"></span></div><div class="swb"><div class="swn">strong</div><div class="swv">加粗 · 256 <b>255+b</b></div><div class="swu">回合头主语、小标题、当前项</div><div class="swlt">亮色 加粗</div></div></div>
+<div class="sw"><div class="swc" style="background:#9a9da3"><span class="swl" style="background:#5f6368"></span></div><div class="swb"><div class="swn">muted</div><div class="swv">#9a9da3 · 256 <b>247</b></div><div class="swu">回合头字段、活动摘要、侧栏值</div><div class="swlt">亮色 #5f6368</div></div></div>
+<div class="sw"><div class="swc" style="background:#6b6f76"><span class="swl" style="background:#8b9097"></span></div><div class="swb"><div class="swn">faint</div><div class="swv">#6b6f76 · 256 <b>242</b></div><div class="swu">键位、单位、次要标签、占位符</div><div class="swlt">亮色 #8b9097</div></div></div>
+<div class="sw"><div class="swc" style="background:#7fd08a"><span class="swl" style="background:#1f7a2e"></span></div><div class="swb"><div class="swn">ok</div><div class="swv">#7fd08a · 256 <b>78</b></div><div class="swu">成功、路径高亮、MCP 已连接</div><div class="swlt">亮色 #1f7a2e</div></div></div>
+<div class="sw"><div class="swc" style="background:#d6b06a"><span class="swl" style="background:#9a6a00"></span></div><div class="swb"><div class="swn">warn</div><div class="swv">#d6b06a · 256 <b>180</b></div><div class="swu">待裁决、排队、临期</div><div class="swlt">亮色 #9a6a00</div></div></div>
+<div class="sw"><div class="swc" style="background:#e0707a"><span class="swl" style="background:#b3261e"></span></div><div class="swb"><div class="swn">err</div><div class="swv">#e0707a · 256 <b>168</b></div><div class="swu">失败、断线、不可用、拒绝</div><div class="swlt">亮色 #b3261e</div></div></div>
+<div class="sw"><div class="swc" style="background:#9fdca6"><span class="swl" style="background:#1f5c22"></span></div><div class="swb"><div class="swn">add</div><div class="swv">#9fdca6 · 256 <b>120</b></div><div class="swu">diff 增行字（底 #12201a / 22）</div><div class="swlt">亮色 #1f5c22</div></div></div>
+<div class="sw"><div class="swc" style="background:#f0a6ad"><span class="swl" style="background:#8c1d18"></span></div><div class="swb"><div class="swn">del</div><div class="swv">#f0a6ad · 256 <b>210</b></div><div class="swu">diff 删行字（底 #241417 / 52）</div><div class="swlt">亮色 #8c1d18</div></div></div></div>
+  <div class="subhead">token 对照表</div>
+  <table>
+    <thead><tr><th>token</th><th>真彩色</th><th>256</th><th>用在哪</th><th>亮色主题</th></tr></thead>
+    <tbody><tr><td><code>canvas</code></td><td>终端默认（推荐 #0b0b0c）</td><td>—</td><td>画布。不画底，跟随用户主题</td><td>终端默认</td></tr>
+<tr><td><code>surface</code></td><td>#191a1e</td><td>234</td><td>用户消息块、代码块、标签栏底</td><td>#f2f3f4</td></tr>
+<tr><td><code>surfaceAlt</code></td><td>#232529</td><td>236</td><td>行内代码底、选中行、面板标题带</td><td>#e6e8ea</td></tr>
+<tr><td><code>border</code></td><td>#2c2f36</td><td>238</td><td>composer 顶边/右竖边、侧栏左界、面板边</td><td>#c9ccd1</td></tr>
+<tr><td><code>borderBright</code></td><td>#4b515b</td><td>241</td><td>composer 左竖边（比其余边亮一档）</td><td>#8f96a0</td></tr>
+<tr><td><code>text</code></td><td>#e8e8e8</td><td>255</td><td>正文、列表、代码</td><td>#17181a</td></tr>
+<tr><td><code>strong</code></td><td>加粗</td><td>255+b</td><td>回合头主语、小标题、当前项</td><td>加粗</td></tr>
+<tr><td><code>muted</code></td><td>#9a9da3</td><td>247</td><td>回合头字段、活动摘要、侧栏值</td><td>#5f6368</td></tr>
+<tr><td><code>faint</code></td><td>#6b6f76</td><td>242</td><td>键位、单位、次要标签、占位符</td><td>#8b9097</td></tr>
+<tr><td><code>ok</code></td><td>#7fd08a</td><td>78</td><td>成功、路径高亮、MCP 已连接</td><td>#1f7a2e</td></tr>
+<tr><td><code>warn</code></td><td>#d6b06a</td><td>180</td><td>待裁决、排队、临期</td><td>#9a6a00</td></tr>
+<tr><td><code>err</code></td><td>#e0707a</td><td>168</td><td>失败、断线、不可用、拒绝</td><td>#b3261e</td></tr>
+<tr><td><code>add</code></td><td>#9fdca6</td><td>120</td><td>diff 增行字（底 #12201a / 22）</td><td>#1f5c22</td></tr>
+<tr><td><code>del</code></td><td>#f0a6ad</td><td>210</td><td>diff 删行字（底 #241417 / 52）</td><td>#8c1d18</td></tr></tbody>
+  </table>
+  <div class="note-box">
+    <b>为什么敢去掉彩色：</b>opencode 的层次来自「整块底色 + 一条竖线 + 字重」，不是色相。
+    我们的底色只有两档（surface / surfaceAlt），竖线只有一条（borderBright），
+    所以 <code>NO_COLOR</code> 之后仍然读得出结构——这正是旧版靠 accent 做不到的。
+  </div>
+  <div class="subhead">间距刻度</div>
+  <div class="scale">
+    <div class="k">块内</div><div class="v">0 行</div><div class="d">用户块续行、diff 相邻行、代码块内部。</div>
+    <div class="k">块之间</div><div class="v">1 行</div><div class="d">回合头 / 用户块 / 活动摘要 / 正文之间。</div>
+    <div class="k">正文 ↔ composer</div><div class="v">1 行</div><div class="d"><code>gap</code>；面板打开时置 0，由 <code>modalGap</code> 接手。</div>
+    <div class="k">正文 ↔ 面板</div><div class="v">1 行</div><div class="d"><code>modalGap</code>：面板浮在正文之上。</div>
+    <div class="k">左缩进</div><div class="v">2 / 3 列</div><div class="d">正文列 3；用户块正文列 4（竖线在列 1）。</div>
+    <div class="k">右缘</div><div class="v">W−2</div><div class="d">状态行、活动摘要右侧入口、框内底行都收到这里。</div>
+    <div class="k">行宽上限</div><div class="v">120 列</div><div class="d">左栏 ≥124 列时正文按 120 居中，两端留白。</div>
+  </div>
+</section>
+
+<section id="plan">
+  <div class="sechead">
+    <span class="num">07</span><h2>落地顺序</h2>
+    <span class="dims">合计约 2.5 天</span>
+    <span class="check">P0+P1 两天拿到 80% 观感</span>
+  </div>
+  <div class="plan"><div class="step"><span class="when">P0 · 1 天</span><div><b>帧骨架 + 底部两行</b><p>侧栏列、标签栏、composer 三行（顶边/输入/底行）、状态行。动 <code>View()</code> 的 top/dock 与帧高预算。</p></div></div><div class="step"><span class="when">P1 · 1 天</span><div><b>块级信息：回合头 + 用户块 + 活动摘要</b><p>tok/s 计算、用户块底色与竖线、活动摘要计数（含 ctrl+o 展开）。纯渲染。</p></div></div><div class="step"><span class="when">P2 · 半天</span><div><b>markdown 子集 + 侧栏数据</b><p>列表 / 行内码 / 代码块 / 路径绿；侧栏接 runtime.info 与会话统计。</p></div></div><div class="step"><span class="when">P3 · 后续</span><div><b>面板换骨架 + 结构化块</b><p>9 个面板统一骨架；语法高亮要等 dialog 改成结构化块。</p></div></div></div>
+  <div class="note-box">
+    <b>先做 P0 的理由：</b>侧栏与底部两行决定了「这像不像一个应用」，且它们不改数据结构。
+    帧高预算是唯一风险：所有新增行（标签栏、composer 顶边、侧栏）都要先按显示宽度折行，再算预算。
+  </div>
+</section>
+
+<footer>
+  <span>jiaoag TUI 设计稿 v4 · 每屏行数由生成器校验（rows == height，max width ≤ cols）</span>
+  <span>规格与实现映射见 tui-redesign.md</span>
+</footer>
 </div>
 </body>
 </html>

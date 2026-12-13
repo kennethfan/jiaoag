@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>jiaoag TUI 重设计 · 预览</title>
+<style>
+  :root{
+    --bg:#141414; --panel:#1f1f1f; --panel2:#262626; --border:#3a3a3a;
+    --fg:#e6e6e6; --muted:#8b8b8b; --dim:#5c5c5c;
+    --accent:#5aa2cf; --ok:#7fb069; --warn:#d8a657; --err:#d16d6d;
+    --add:#1e3a24; --del:#3a1e1e;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;padding:32px 24px 80px;background:#0d0d0d;color:var(--fg);
+       font:13px/1.6 -apple-system,"PingFang SC","Helvetica Neue",sans-serif}
+  h1{font-size:20px;font-weight:600;margin:0 0 4px}
+  h2{font-size:15px;font-weight:600;margin:44px 0 6px;color:#cfcfcf}
+  p.note{color:var(--muted);margin:0 0 14px;max-width:900px}
+  .term{background:var(--bg);border:1px solid var(--border);border-radius:8px;
+        overflow:hidden;box-shadow:0 12px 40px -24px #000;max-width:1080px}
+  .bar{display:flex;gap:10px;align-items:center;padding:7px 12px;
+       background:var(--panel);border-bottom:1px solid var(--border);
+       font:12px/1.4 -apple-system,sans-serif;color:var(--muted)}
+  .dot{width:9px;height:9px;border-radius:50%;background:#3c3c3c}
+  .bar b{color:#cfcfcf;font-weight:600}
+  .bar .right{margin-left:auto;color:var(--dim)}
+  .screen{font:12.5px/1.5 "SF Mono",Menlo,Consolas,monospace;padding:10px 0 12px}
+  .row{display:flex;white-space:pre;min-height:1.5em}
+  .ln{width:44px;flex:0 0 44px;text-align:right;padding-right:12px;color:#3f3f3f;
+      user-select:none;font-size:11px;line-height:1.66}
+  .tx{flex:1;padding-right:12px}
+  .g{border-left:1px solid #2e2e2e}
+  /* tokens */
+  .mut{color:var(--muted)} .dim{color:var(--dim)}
+  .acc{color:var(--accent)} .ok{color:var(--ok)} .warn{color:var(--warn)} .err{color:var(--err)}
+  .bold{color:#fff;font-weight:600}
+  .panelbg{background:var(--panel)}
+  .panelbg2{background:var(--panel2)}
+  .promptbg{background:#182028}
+  .quote{color:var(--accent)}
+  .chip{background:#232b31;color:var(--accent);padding:0 4px;border-radius:3px}
+  .btn{background:#2b2b2b;color:#e6e6e6;padding:0 8px;border-radius:3px}
+  .btn.focus{background:#33506a;color:#fff}
+  .btn.no{background:#3a2222;color:#e8b4b4}
+  .add{background:var(--add);color:#bfe3c6}
+  .del{background:var(--del);color:#e8b4b4}
+  /* palette */
+  .pal{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;
+       max-width:1080px;margin-top:10px}
+  .sw{border:1px solid var(--border);border-radius:6px;overflow:hidden;background:var(--panel)}
+  .sw .c{height:52px}
+  .sw .m{padding:8px 10px;font-size:12px;color:var(--muted)}
+  .sw .m b{display:block;color:var(--fg);font-weight:600;font-size:12.5px}
+  code{background:#1f1f1f;padding:1px 5px;border-radius:3px;color:#cfcfcf;font-size:12px}
+  table{border-collapse:collapse;margin:10px 0 0;max-width:1080px;font-size:12.5px}
+  th,td{border-bottom:1px solid #2a2a2a;padding:6px 12px 6px 0;text-align:left;vertical-align:top}
+  th{color:var(--muted);font-weight:500}
+</style>
+</head>
+<body>
+
+<h1>jiaoag TUI · 重设计预览</h1>
+<p class="note">
+方向：单列但把“形状”做出来——composer 是带左右竖边的框，状态在框内；消息按块分层（提问有底色与竖条、回复有头部元信息）；
+主题按 surface 分层（面板比背景亮一档）。左侧行号与右侧“这一行是什么”是给评审看的，真实终端不显示。
+每屏行数 = 标注的终端高度。
+</p>
+
+<!-- ============ 屏 1 ============ -->
+<h2>屏 1 · 运行中（120×32）</h2>
+<p class="note">一轮工具循环：提问块、回复头、工具分组汇总、思考折叠、流式输出，底部是 composer 框。</p>
+<div class="term">
+  <div class="bar"><span class="dot"></span><b>jiaoag</b><span>~/code/api</span><span class="right">120×32 · 运行中</span></div>
+  <div class="screen">
+
+    <div class="row"><div class="ln">1</div><div class="tx"><span class="mut">▤ </span><span class="acc">修登录超时</span> <span class="warn">●</span><span class="dim">    [2 边界检查]  [3 (未命名)]</span></div></div>
+    <div class="row g"><div class="ln">2</div><div class="tx dim">────────────────────────────────────────────────────────────────────────────────────────────────</div></div>
+
+    <div class="row promptbg"><div class="ln">3</div><div class="tx"><span class="quote">│ </span><span class="bold">把 session 过期时间改成可配置，并补测试</span></div></div>
+    <div class="row promptbg"><div class="ln">4</div><div class="tx"><span class="quote">│ </span><span class="mut">只改 auth 包，别动调用方</span></div></div>
+
+    <div class="row"><div class="ln">5</div><div class="tx"><span class="mut">jiaoag · agnes-3.0-flash · 12s · 3 工具</span></div></div>
+    <div class="row"><div class="ln">6</div><div class="tx">  先看现有的过期判断与构造参数。</div></div>
+    <div class="row panelbg"><div class="ln">7</div><div class="tx"><span class="mut">  ⚙ </span>3 次调用 · read_file×2 edit_file · 1.2s<span class="dim">                                  展开 ctrl+o</span></div></div>
+    <div class="row"><div class="ln">8</div><div class="tx"><span class="mut">  ⋯ 思考（共 6 行，显示前 4 行，ctrl+t 展开）</span></div></div>
+    <div class="row"><div class="ln">9</div><div class="tx"><span class="mut">  ⋯ 过期时间写死在 auth/session.go:42，得提到 Options 里；</span></div></div>
+    <div class="row"><div class="ln">10</div><div class="tx"><span class="mut">     默认值保持 24h，避免影响现有部署。</span></div></div>
+
+    <div class="row"><div class="ln">11</div><div class="tx">  改完了：<span class="chip">Options.SessionTTL</span>，默认 24h，测试覆盖 0 值。</div></div>
+
+    <div class="row"><div class="ln">12</div><div class="tx"><span class="mut">  ── 第 2 轮 · ctx 5.6k/32k ──</span></div></div>
+    <div class="row"><div class="ln">13</div><div class="tx">  需要我顺便把 <span class="chip">resetToken</span> 的 TTL 也一起抽出来吗？</div></div>
+    <div class="row"><div class="ln">14</div><div class="tx"><span class="acc">▏</span></div></div>
+
+    <div class="row"><div class="ln">15</div><div class="tx"> </div></div>
+    <div class="row"><div class="ln">16</div><div class="tx"> </div></div>
+    <div class="row"><div class="ln">17</div><div class="tx"> </div></div>
+    <div class="row"><div class="ln">18</div><div class="tx"> </div></div>
+
+    <div class="row panelbg"><div class="ln">19</div><div class="tx"><span class="dim">│ </span><span class="mut">继续输入，enter 发送 · shift+enter 换行</span></div></div>
+    <div class="row panelbg"><div class="ln">20</div><div class="tx"><span class="dim">│ </span><span class="acc">▏</span></div></div>
+    <div class="row panelbg"><div class="ln">21</div><div class="tx"><span class="dim">│ </span><span class="ok">●</span> <span class="mut">已连接</span>  <span class="acc">[运行中]</span>  <span class="mut">⏱ 3s 等待模型响应</span>  <span class="mut">tsk_375641d1</span>  <span class="mut">第 2 轮</span>   <span class="mut">agnes-3.0-flash · ctx 5.6k/32k · 9.9k tok</span></div></div>
+    <div class="row panelbg"><div class="ln">22</div><div class="tx"><span class="dim">│ </span><span class="dim">/models  /skill  /status  /ps  /allow  ? 键位  ctrl+q 队列  ctrl+n 标签</span></div></div>
+    <div class="row"><div class="ln">23</div><div class="tx dim">────────────────────────────────────────────────────────────────────────────────────────────────</div></div>
+    <div class="row"><div class="ln">24</div><div class="tx"><span class="dim">… 上方还有 8 行（pgup/pgdn 翻）</span></div></div>
+  </div>
+</div>
+<p class="note">注：真实终端里 3–14 是内容区（会滚动），15–22 是固定的 composer（4 行），23 是分隔线。
+这里为了看清结构把内容压在前 14 行，末两行演示“上方还有 N 行”的裁剪提示。</p>
+
+<!-- ============ 屏 2 ============ -->
+<h2>屏 2 · 审批（diff，100×30）</h2>
+<p class="note">审批面板替换 composer：标题 + 分块勾选 + diff 正文 + 三按钮底栏。焦点用反显。</p>
+<div class="term">
+  <div class="bar"><span class="dot"></span><b>jiaoag</b><span>~/code/api</span><span class="right">100×30 · 等待审批</span></div>
+  <div class="screen">
+
+    <div class="row"><div class="ln">1</div><div class="tx"><span class="mut">▤ </span><span class="acc">修登录超时</span> <span class="warn">!</span></div></div>
+    <div class="row g"><div class="ln">2</div><div class="tx dim">────────────────────────────────────────────────────────</div></div>
+    <div class="row"><div class="ln">3</div><div class="tx"><span class="warn">⚠ 待审批</span> <span class="bold">auth/session.go</span> <span class="mut">（+12 −4，2 块）</span></div></div>
+
+    <div class="row panelbg"><div class="ln">4</div><div class="tx"><span class="ok">[✓]</span> <span class="mut">@@ -38,9 +38,14 @@</span> <span class="mut">func NewSession</span>   <span class="ok">+6 −1</span></div></div>
+    <div class="row"><div class="ln">5</div><div class="tx"><span class="mut"> 38</span>  <span class="mut">func NewSession(cfg Config) *Session {</span></div></div>
+    <div class="row"><div class="ln">6</div><div class="tx"><span class="mut"> 39</span>    <span class="mut">return &amp;Session{</span></div></div>
+    <div class="row"><div class="ln">7</div><div class="tx"><span class="mut"> 40</span>      <span class="mut">ttl:</span>  <span class="del">24 * time.Hour,</span></div></div>
+    <div class="row"><div class="ln">8</div><div class="tx"><span class="mut"> 40</span>      <span class="mut">ttl:</span>  <span class="add">cfg.SessionTTL,</span></div></div>
+    <div class="row"><div class="ln">9</div><div class="tx"><span class="mut"> 41</span>    <span class="mut">}</span></div></div>
+    <div class="row panelbg"><div class="ln">10</div><div class="tx"><span class="warn">[ ]</span> <span class="mut">@@ -78,6 +83,7 @@</span> <span class="mut">func (s *Session) Expired</span>   <span class="ok">+1 −0</span></div></div>
+    <div class="row"><div class="ln">11</div><div class="tx"><span class="mut"> 78</span>  <span class="mut">func (s *Session) Expired(now time.Time) bool {</span></div></div>
+    <div class="row"><div class="ln">12</div><div class="tx"><span class="mut"> 79</span>  <span class="add">  if s.ttl &lt;= 0 { return false }</span></div></div>
+    <div class="row"><div class="ln">13</div><div class="tx"><span class="mut"> 80</span>    <span class="mut">return now.Sub(s.createdAt) &gt; s.ttl</span></div></div>
+    <div class="row"><div class="ln">14</div><div class="tx"> </div></div>
+    <div class="row"><div class="ln">15</div><div class="tx"> </div></div>
+
+    <div class="row panelbg2"><div class="ln">16</div><div class="tx">  <span class="btn focus">▸ y 批准一次 ◂</span>   <span class="btn">a 本会话内都批准</span>   <span class="btn no">n 拒绝</span></div></div>
+    <div class="row panelbg2"><div class="ln">17</div><div class="tx"><span class="mut">  tab 切换焦点 · space 勾选块 · ↑↓ 翻行 · esc 收起不裁决</span></div></div>
+    <div class="row"><div class="ln">18</div><div class="tx"> </div></div>
+    <div class="row panelbg"><div class="ln">19</div><div class="tx"><span class="dim">│ </span><span class="mut">面板打开中，esc 返回</span></div></div>
+    <div class="row panelbg"><div class="ln">20</div><div class="tx"><span class="dim">│ </span><span class="warn">[等待审批]</span>  <span class="mut">tsk_375641d1</span>  <span class="mut">第 2 轮</span></div></div>
+    <div class="row panelbg"><div class="ln">21</div><div class="tx"><span class="dim">│ </span><span class="dim">y 批准  a 全部  n 拒绝  tab 焦点  esc 收起</span></div></div>
+    <div class="row"><div class="ln">22</div><div class="tx dim">────────────────────────────────────────────────────────</div></div>
+  </div>
+</div>
+
+<!-- ============ 屏 3 ============ -->
+<h2>屏 3 · /status（100×24）</h2>
+<p class="note">“想查才看”的信息进对话框；空值不占行。右列是说明，真实界面没有。</p>
+<div class="term">
+  <div class="bar"><span class="dot"></span><b>jiaoag</b><span>~/code/api</span><span class="right">100×24 · 面板</span></div>
+  <div class="screen">
+    <div class="row"><div class="ln">1</div><div class="tx"><span class="mut">▤ </span><span class="acc">修登录超时</span></div></div>
+    <div class="row g"><div class="ln">2</div><div class="tx dim">────────────────────────────────────────────────────────</div></div>
+    <div class="row panelbg"><div class="ln">3</div><div class="tx"><span class="acc">ⓘ 运行时</span><span class="mut">（tui，版本 0.1.0-dev）</span></div></div>
+    <div class="row panelbg"><div class="ln">4</div><div class="tx dim">────────────────────────────────────────────────────────</div></div>
+    <div class="row panelbg"><div class="ln">5</div><div class="tx"><span class="mut">工作区    </span>~/code/api</div></div>
+    <div class="row panelbg"><div class="ln">6</div><div class="tx"><span class="mut">策略      </span>builtin-5 · 11 条规则 · 1b2586f95347</div></div>
+    <div class="row panelbg"><div class="ln">7</div><div class="tx"><span class="mut">执行      </span>sandbox <span class="mut">（seatbelt）</span></div></div>
+    <div class="row panelbg"><div class="ln">8</div><div class="tx"><span class="mut">写入审批  </span>workspace <span class="mut">（工作区与临时目录免审）</span></div></div>
+    <div class="row panelbg"><div class="ln">9</div><div class="tx"><span class="mut">预算      </span>轮次不限 · 并发 4 · 上下文 32k</div></div>
+    <div class="row panelbg"><div class="ln">10</div><div class="tx"><span class="mut">工具      </span>内置 14 · MCP 2 台</div></div>
+    <div class="row panelbg"><div class="ln">11</div><div class="tx"><span class="mut">技能      </span>65 个（仅手动 15）</div></div>
+    <div class="row panelbg"><div class="ln">12</div><div class="tx"><span class="mut">数据库    </span>~/.local/share/jiaoag/jiaoag.db</div></div>
+    <div class="row panelbg"><div class="ln">13</div><div class="tx dim">────────────────────────────────────────────────────────</div></div>
+    <div class="row panelbg"><div class="ln">14</div><div class="tx"><span class="mut">[r] 刷新  [esc] 关闭</span></div></div>
+    <div class="row"><div class="ln">15</div><div class="tx"> </div></div>
+    <div class="row"><div class="ln">16</div><div class="tx"> </div></div>
+    <div class="row"><div class="ln">17</div><div class="tx"> </div></div>
+    <div class="row panelbg"><div class="ln">18</div><div class="tx"><span class="dim">│ </span><span class="mut">面板打开中，esc 返回</span></div></div>
+    <div class="row panelbg"><div class="ln">19</div><div class="tx"><span class="dim">│ </span><span class="mut">[空闲]</span></div></div>
+    <div class="row panelbg"><div class="ln">20</div><div class="tx"><span class="dim">│ </span><span class="dim">r 刷新  esc 关闭</span></div></div>
+    <div class="row"><div class="ln">21</div><div class="tx dim">────────────────────────────────────────────────────────</div></div>
+  </div>
+</div>
+
+<!-- ============ 屏 4 ============ -->
+<h2>屏 4 · 80×24 窄屏（退化规则）</h2>
+<p class="note">80 列时：头部只留标题、状态行丢模型与 token（保留 ctx）、composer 底栏只留 3 个提示、路径中段省略。</p>
+<div class="term" style="max-width:760px">
+  <div class="bar"><span class="dot"></span><span class="dot"></span><b>jiaoag</b><span>窄屏</span><span class="right">80×24</span></div>
+  <div class="screen">
+    <div class="row"><div class="ln">1</div><div class="tx"><span class="mut">▤ </span><span class="acc">修登录超时</span> <span class="warn">●</span></div></div>
+    <div class="row g"><div class="ln">2</div><div class="tx dim">────────────────────────────────────────────────</div></div>
+    <div class="row promptbg"><div class="ln">3</div><div class="tx"><span class="quote">│ </span><span class="bold">把 session 过期时间改成可配置</span></div></div>
+    <div class="row"><div class="ln">4</div><div class="tx"><span class="mut">jiaoag · agnes-3.0-flash · 12s</span></div></div>
+    <div class="row"><div class="ln">5</div><div class="tx">  先看现有的过期判断。</div></div>
+    <div class="row panelbg"><div class="ln">6</div><div class="tx"><span class="mut">  ⚙ </span>3 次调用 · read_file×2<span class="dim">              ctrl+o</span></div></div>
+    <div class="row"><div class="ln">7</div><div class="tx">  改完了，<span class="chip">Options.SessionTTL</span> 默认 24h。</div></div>
+    <div class="row"><div class="ln">8</div><div class="tx"><span class="mut">  ── 第 2 轮 · ctx 5.6k/32k ──</span></div></div>
+    <div class="row"><div class="ln">9</div><div class="tx">  需要我把 resetToken 的 TTL 也抽出来吗？<span class="acc">▏</span></div></div>
+    <div class="row"><div class="ln">10</div><div class="tx"> </div></div>
+    <div class="row"><div class="ln">11</div><div class="tx"> </div></div>
+    <div class="row"><div class="ln">12</div><div class="tx"> </div></div>
+    <div class="row"><div class="ln">13</div><div class="tx"> </div></div>
+    <div class="row"><div class="ln">14</div><div class="tx"> </div></div>
+    <div class="row"><div class="ln">15</div><div class="tx"> </div></div>
+    <div class="row panelbg"><div class="ln">16</div><div class="tx"><span class="dim">│ </span><span class="mut">enter 发送 · shift+enter 换行</span></div></div>
+    <div class="row panelbg"><div class="ln">17</div><div class="tx"><span class="dim">│ </span><span class="acc">▏</span></div></div>
+    <div class="row panelbg"><div class="ln">18</div><div class="tx"><span class="dim">│ </span><span class="acc">[运行中]</span>  <span class="mut">⏱ 3s 等待模型响应</span>  <span class="mut">ctx 5.6k/32k</span></div></div>
+    <div class="row panelbg"><div class="ln">19</div><div class="tx"><span class="dim">│ </span><span class="dim">/models  /status  ? 键位</span></div></div>
+    <div class="row"><div class="ln">20</div><div class="tx dim">────────────────────────────────────────────────</div></div>
+    <div class="row"><div class="ln">21</div><div class="tx"><span class="dim">… 上方还有 5 行</span></div></div>
+  </div>
+</div>
+
+<!-- ============ 调色板 ============ -->
+<h2>调色板（暗色为主，亮色一套对应）</h2>
+<p class="note">surface 分三层是“高级感”的来源：背景 → 面板 → 对话框依次亮一档，边框单独一色，强调色只用于可交互与“正在发生”。</p>
+<div class="pal">
+  <div class="sw"><div class="c" style="background:#141414"></div><div class="m"><b>bg</b>#141414 · 默认背景</div></div>
+  <div class="sw"><div class="c" style="background:#1f1f1f"></div><div class="m"><b>panel</b>#1f1f1f · 面板 / composer</div></div>
+  <div class="sw"><div class="c" style="background:#262626"></div><div class="m"><b>panel2</b>#262626 · 面板底栏 / 表头</div></div>
+  <div class="sw"><div class="c" style="background:#3a3a3a"></div><div class="m"><b>border</b>#3a3a3a · 边框与分隔线</div></div>
+  <div class="sw"><div class="c" style="background:#e6e6e6"></div><div class="m"><b>fg</b>#e6e6e6 · 正文</div></div>
+  <div class="sw"><div class="c" style="background:#8b8b8b"></div><div class="m"><b>muted</b>#8b8b8b · 元信息 / 标签</div></div>
+  <div class="sw"><div class="c" style="background:#5aa2cf"></div><div class="m"><b>accent</b>#5aa2cf · 可交互、正在发生</div></div>
+  <div class="sw"><div class="c" style="background:#7fb069"></div><div class="m"><b>ok</b>#7fb069 · 完成 / 已连接</div></div>
+  <div class="sw"><div class="c" style="background:#d8a657"></div><div class="m"><b>warn</b>#d8a657 · 待审批 / 排队</div></div>
+  <div class="sw"><div class="c" style="background:#d16d6d"></div><div class="m"><b>err</b>#d16d6d · 失败 / 拒绝</div></div>
+  <div class="sw"><div class="c" style="background:#1e3a24"></div><div class="m"><b>add</b>#1e3a24 底 · diff 新增</div></div>
+  <div class="sw"><div class="c" style="background:#3a1e1e"></div><div class="m"><b>del</b>#3a1e1e 底 · diff 删除</div></div>
+</div>
+
+<h2>结构规则</h2>
+<table>
+  <tr><th>区域</th><th>行数</th><th>规则</th></tr>
+  <tr><td>头部</td><td>1</td><td>单会话是 <code>▤ 标题 + 状态标记</code>；多会话是标签行（当前高亮，两端 <code>…</code> / <code>+N</code>）。右侧在 ≥100 列时显示附加根数量。</td></tr>
+  <tr><td>分隔线</td><td>1</td><td>ASCII <code>-</code>（<code>─</code> 在 iTerm2 曾按双宽折行）。</td></tr>
+  <tr><td>内容</td><td>动态</td><td>按块渲染：提问块有底色与 <code>│</code> 竖条；回复头部 <code>jiaoag · 模型 · 耗时 · 工具数</code>；工具分组一行；思考折叠一行起。</td></tr>
+  <tr><td>composer</td><td>1–4 + 2</td><td>输入 1–4 行（<code>shift+enter</code> 换行，超过 4 行内部滚动）+ 状态行 + 提示行；左右各一条 <code>│</code>。为空时占 1 行，保持帧高稳定。</td></tr>
+  <tr><td>面板</td><td>替换 composer</td><td>标题 1 + 分隔 1 + 正文 8–16 + 分隔 1 + 底栏 1；打开时 composer 换成面板，但状态行与提示行保留。</td></tr>
+</table>
+
+<p class="note" style="margin-top:26px">
+渲染约束（实现时必须守住）：每帧行数恰等于终端高度；所有行先按显示宽度折行再算预算；
+<code>│</code> 若在某终端被当双宽，退回 ASCII <code>|</code>；<code>NO_COLOR</code> 时去掉全部颜色但保留缩进与竖条。
+</p>
+
+</body>
+</html>
