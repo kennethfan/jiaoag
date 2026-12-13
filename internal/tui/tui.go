@@ -96,6 +96,8 @@ type Model struct {
 	mcpPanel *mcpPanelView
 	// procsPanel 非空表示 /ps 的后台进程面板打开。
 	procsPanel *procsPanelView
+	// statusPanel 非空表示 /status 的运行时自述面板打开（只读）。
+	statusPanel *statusPanelView
 	// folds 记住命令输出被折叠的尾部：点折叠行可以就地展开/收起。
 	// 按文本定位而不是记行号——对话随时会被插入、裁头，行号不成立。
 	folds []*outputFold
@@ -160,6 +162,15 @@ type Model struct {
 	// toolPending 记着每个工具调用那一行在对话里的位置与原文：结果回来时
 	// 改写这一行（「⚙ 调用 · ✔ 12 ms」），而不是再补一行「↳ …」。
 	toolPending map[string]*pendingTool
+	// toolGroups 是同一轮连续工具调用的分组统计（见 toolgroup.go）。成员行
+	// 与汇总行带私有前缀，渲染时按分组决定隐藏还是显示。
+	toolGroups      map[string]*toolGroup
+	toolGroupList   []*toolGroup
+	toolGroupOf     map[string]*toolGroup
+	toolGroupActive *toolGroup
+	toolGroupSeq    int
+	// taskStartedAt 是本次任务开始执行的时刻，终态时用来算总耗时。
+	taskStartedAt time.Time
 	// activity/activityAt 是「此刻在干什么」与它开始的时刻。状态栏据此显示
 	// 已耗时——分得清「模型在思考」和「进程卡死了」。
 	activity   string
@@ -769,6 +780,9 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.procsPanel != nil {
 		return m.handleProcsKey(key)
 	}
+	if m.statusPanel != nil {
+		return m.handleStatusKey(key)
+	}
 	if m.sessionsPanel != nil {
 		return m.handleSessionsKey(key)
 	}
@@ -969,6 +983,12 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.input = ""
 			m.appendLine("正在获取后台进程…")
 			return m, sendCmd(m.conn, protocol.TypeProcList, protocol.ProcListPayload{})
+		}
+		// /status 只读自述：策略、后端、写入审批、预算与工具来源。
+		if text == "/status" {
+			m.input = ""
+			m.appendLine("正在获取运行时信息…")
+			return m, sendCmd(m.conn, protocol.TypeRuntimeInfo, struct{}{})
 		}
 		// /sessions 打开会话管理面板：只看本工作区，能切换、改名、删除。
 		if text == "/new" {
@@ -1349,6 +1369,13 @@ func (m *Model) handleEnvelope(env protocol.Envelope) tea.Cmd {
 		m.procsPanel = newProcsPanel(p.Procs)
 		return nil
 
+	case protocol.TypeRuntimeInfoResult:
+		var p protocol.RuntimeInfoPayload
+		if err := env.Decode(&p); err != nil {
+			m.appendLine("读取运行时信息失败：" + err.Error())
+			return nil
+		}
+		m.statusPanel = newStatusPanel(p)
 	case protocol.TypeProcActionResult:
 		var p protocol.ProcActionResultPayload
 		if err := env.Decode(&p); err != nil {
@@ -1590,6 +1617,9 @@ func (m *Model) handleEvent(env protocol.Envelope) tea.Cmd {
 					m.removeQueued(domain.TaskID(tid))
 				}
 				m.taskStatus = string(s.To)
+				if m.taskStartedAt.IsZero() {
+					m.taskStartedAt = time.Now()
+				}
 				if s.To == domain.TaskWaitingApproval {
 					m.setActivity("等待审批")
 				} else {
@@ -1619,8 +1649,17 @@ func (m *Model) handleEvent(env protocol.Envelope) tea.Cmd {
 			if s.PromptTok+s.OutputTok > 0 {
 				m.tokens = s.PromptTok + s.OutputTok
 			}
+			// 终态补一行用量摘要：轮数、输入/输出 token、总耗时。状态栏只
+			// 有合计 token，回答「这一趟花了多少、跑了多久」还得翻日志。
+			if isTerminalStatus(string(s.To)) && (tid == m.runTaskID || m.runTaskID == "") {
+				m.appendLine(m.taskSummaryLine(s))
+			}
 		}
-		m.appendLine(describeEvent(p.Kind, p.Payload))
+		// 状态迁移（running → completed）这种机器语言只在中间态有用；
+		// 终态已经有上面那行摘要，再来一行只是噪音。
+		if line := describeEvent(p.Kind, p.Payload); line != "" && !isTerminalStatus(string(m.taskStatus)) {
+			m.appendLine(line)
+		}
 	case string(domain.EventAssistantThinking):
 		var t domain.AssistantThinkingPayload
 		if err := json.Unmarshal(p.Payload, &t); err == nil {
@@ -1657,7 +1696,14 @@ func (m *Model) handleEvent(env protocol.Envelope) tea.Cmd {
 			// 多轮工具循环没有分隔时，历史看起来是一整块。
 			if r.Round > 1 {
 				m.separateBlock()
-				m.appendLine(fmt.Sprintf("── 第 %d 轮 ──", r.Round))
+				// 轮次头顺带报上一轮的上下文占用：多轮任务里「还剩多少预算」
+				// 比「第几轮」更影响判断，而它此刻已经能算出来。
+				header := fmt.Sprintf("── 第 %d 轮 ──", r.Round)
+				if m.contextTokens > 0 {
+					header = fmt.Sprintf("── 第 %d 轮 · %s ──", r.Round,
+						contextLabel(m.contextTokens, m.contextBudget))
+				}
+				m.appendLine(header)
 			}
 			m.round = r.Round
 			m.setActivity("等待模型响应")
@@ -1838,9 +1884,23 @@ func (m *Model) View() tea.View {
 			group++
 		}
 	}
+	// 本帧还在的汇总行：汇总行被裁头裁掉后，隐藏成员行就等于删掉这段历史，
+	// 所以那种情况下成员行必须退化成逐行显示。
+	present := make(map[string]bool, len(m.toolGroups))
+	for _, raw := range m.dialog {
+		if gid, mark, _ := splitToolMark(raw); mark == 2 {
+			present[gid] = true
+		}
+	}
 	prevKind := ""
 	prevBlank := true // 开头不补空行
-	for _, line := range m.dialog {
+	for _, raw := range m.dialog {
+		// 工具分组的成员行与汇总行带私有前缀：收起时成员行整段不渲染，
+		// 汇总行渲染成它去掉前缀的文字。
+		gid, mark, line := splitToolMark(raw)
+		if mark != 0 && !m.groupLineVisible(gid, mark, present) {
+			continue
+		}
 		// 一条历史里可能夹着换行（工具输出、面板摘要）。先拆开，否则下面
 		// 按「条目数」算高度会低估实际占用的行数，底部区就被推出屏幕。
 		kind := blockKind(line)
@@ -1908,6 +1968,8 @@ func (m *Model) View() tea.View {
 		modalText = m.renderAllowancePanel()
 	case m.procsPanel != nil:
 		modalText = m.renderProcsPanel()
+	case m.statusPanel != nil:
+		modalText = m.renderStatusPanel()
 	case m.sessionsPanel != nil:
 		modalText = m.renderSessionsPanel()
 	case m.help:
@@ -2450,6 +2512,7 @@ func (m *Model) helpRows() [][2]string {
 		{"/技能名 问题", "用某个「仅手动」技能直接提交任务（不带问题则先指定）"},
 		{"/mcp", "MCP server 与工具数"},
 		{"/allow /ps", "本会话放行列表 / 后台进程（含孤儿），都能撤销、停止或删记录"},
+		{"/status", "运行时自述：策略与后端、写入审批、预算、工具与技能来源"},
 		{"/roots", "会话挂载的附加根"},
 		{"/new", "新开一条会话（作为新标签，旧会话继续在后台跑）"},
 		{"/sessions", "会话列表：切换、改名、删除"},
@@ -2602,12 +2665,14 @@ func (m *Model) resetView() {
 	m.skillPanel = nil
 	m.mcpPanel = nil
 	m.procsPanel = nil
+	m.statusPanel = nil
 	m.sessionsPanel = nil
 	m.round, m.tokens = 0, 0
 	m.contextTokens, m.contextBudget = 0, 0
 	m.localLines, m.localOmitted = 0, 0
 	m.completionSel, m.completionHidden = 0, false
 	m.dialog = nil
+	m.toolGroupReset()
 	m.approval = nil
 	// 选区绑定的是上一帧的屏幕行，换会话后必须作废，否则坐标会指向别的文字。
 	m.sel = selectionState{}
@@ -3223,6 +3288,11 @@ func (m *Model) appendLine(line string) {
 		m.unseen++
 	}
 	m.dialog = append(m.dialog, line)
+	// 只有分组自己的行能延续分组：模型插话、用户提问、轮次分隔线、输出预览
+	// 都是断点，下一批工具调用另起一行汇总。
+	if _, kind, _ := splitToolMark(line); kind == 0 {
+		m.toolGroupActive = nil
+	}
 	if len(m.dialog) > m.maxLines {
 		drop := len(m.dialog) - m.maxLines
 		m.dialog = m.dialog[drop:]

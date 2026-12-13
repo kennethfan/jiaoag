@@ -52,6 +52,18 @@ func (s *Server) requireCore(ctx context.Context, c *clientConn) bool {
 	return true
 }
 
+func (s *Server) handleRuntimeInfo(ctx context.Context, c *clientConn, env protocol.Envelope) {
+	if !s.requireCore(ctx, c) {
+		return
+	}
+	out, err := s.core.RuntimeInfo(ctx, c.principal())
+	if err != nil {
+		s.fail(ctx, c, err)
+		return
+	}
+	s.reply(ctx, c, protocol.TypeRuntimeInfoResult, out, "")
+}
+
 func (s *Server) handleSessionCreate(ctx context.Context, c *clientConn, env protocol.Envelope) {
 	if !s.requireCore(ctx, c) {
 		return

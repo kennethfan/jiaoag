@@ -51,6 +51,8 @@ const (
 	TypeProcKill             = "proc.kill"              // C→S：校验启动时间后终止孤儿进程
 	TypeProcClean            = "proc.clean"             // C→S：删除一条非 running 的进程记录
 	TypeProcActionResult     = "proc.action.result"     // S→C：proc.stop/kill/clean 的结果
+	TypeRuntimeInfo          = "runtime.info"           // C→S：运行时自述（策略/后端/预算）
+	TypeRuntimeInfoResult    = "runtime.info.result"    // S→C
 	TypeAllowanceList        = "allowance.list"         // C→S：列出本会话仍在生效的放行
 	TypeAllowanceListResult  = "allowance.list.result"  // S→C
 	TypeAllowanceRevoke      = "allowance.revoke"       // C→S：撤销一条放行
@@ -538,4 +540,36 @@ type ProcActionResultPayload struct {
 	ID      string `json:"id"`
 	Local   bool   `json:"local,omitempty"`
 	Message string `json:"message,omitempty"`
+}
+
+// RuntimeInfoPayload 是运行时的自述：它现在受什么规则约束、命令在哪执行、
+// 写入要不要审批、预算多大、接了哪些工具来源。
+//
+// 这些信息此前只能靠配置文件与启动日志推断，而它们恰恰决定了 agent 的
+// 「行为边界」——换个后端或清了白名单，同一个 prompt 的后果完全不同。
+type RuntimeInfoPayload struct {
+	Kind          string `json:"kind,omitempty"` // embedded / serve
+	RuntimeID     string `json:"runtime_id,omitempty"`
+	Workspace     string `json:"workspace,omitempty"`
+	ServerVersion string `json:"server_version,omitempty"`
+
+	PolicyVersion string `json:"policy_version,omitempty"`
+	PolicyHash    string `json:"policy_hash,omitempty"`
+	PolicyRules   int    `json:"policy_rules,omitempty"`
+	Backend       string `json:"backend,omitempty"`
+	WriteApproval string `json:"write_approval,omitempty"`
+	ProjectMode   string `json:"project_mode,omitempty"`
+
+	MaxRounds           int    `json:"max_rounds"`
+	MaxConcurrentTasks  int    `json:"max_concurrent_tasks,omitempty"`
+	ContextBudgetTokens int    `json:"context_budget_tokens,omitempty"`
+	ApprovalTTL         string `json:"approval_ttl,omitempty"`
+
+	BuiltinTools int `json:"builtin_tools,omitempty"`
+	MCPServers   int `json:"mcp_servers,omitempty"`
+	Plugins      int `json:"plugins,omitempty"`
+	Skills       int `json:"skills,omitempty"`
+	ManualSkills int `json:"manual_skills,omitempty"`
+
+	DBPath string `json:"db_path,omitempty"`
 }

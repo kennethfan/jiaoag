@@ -191,6 +191,10 @@ func (t *localTransport) Send(env protocol.Envelope) error {
 			out, err = t.svc.AuditTail(ctx, t.pr, p)
 			err = t.finish(err, protocol.TypeAuditTailResult, out, "")
 		}
+	case protocol.TypeRuntimeInfo:
+		var out protocol.RuntimeInfoPayload
+		out, err = t.svc.RuntimeInfo(ctx, t.pr)
+		err = t.finish(err, protocol.TypeRuntimeInfoResult, out, "")
 	case protocol.TypeAllowanceList:
 		var p protocol.AllowanceListPayload
 		if err = env.Decode(&p); err == nil {

@@ -93,6 +93,8 @@ type Service interface {
 	ProcList(ctx context.Context, p Principal, in protocol.ProcListPayload) (protocol.ProcListResultPayload, error)
 	AllowanceList(ctx context.Context, p Principal, in protocol.AllowanceListPayload) (protocol.AllowanceListResultPayload, error)
 	AllowanceRevoke(ctx context.Context, p Principal, in protocol.AllowanceRevokePayload) (protocol.AllowanceRevokedPayload, error)
+	// RuntimeInfo 是只读自述：策略、后端、写入审批、预算与工具来源计数。
+	RuntimeInfo(ctx context.Context, p Principal) (protocol.RuntimeInfoPayload, error)
 	ProcStop(ctx context.Context, p Principal, in protocol.ProcActionPayload) (protocol.ProcActionResultPayload, error)
 	ProcKill(ctx context.Context, p Principal, in protocol.ProcActionPayload) (protocol.ProcActionResultPayload, error)
 	ProcClean(ctx context.Context, p Principal, in protocol.ProcActionPayload) (protocol.ProcActionResultPayload, error)

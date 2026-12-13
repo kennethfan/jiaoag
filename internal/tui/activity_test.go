@@ -28,7 +28,9 @@ func toolCallPayload(id, name, path string) domain.AssistantMessagePayload {
 
 func findLines(m *Model, prefix string) []string {
 	var out []string
-	for _, line := range m.dialog {
+	for _, raw := range m.dialog {
+		// 工具分组会给行首加私有前缀，断言看的是去掉前缀之后的正文。
+		_, _, line := splitToolMark(raw)
 		if strings.HasPrefix(stripANSI(line), prefix) {
 			out = append(out, line)
 		}

@@ -88,8 +88,9 @@ func TestTaskStatusUpdatesStateAndTokens(t *testing.T) {
 	if m.tokens != 16 {
 		t.Fatalf("token 合计 = %d，期望 16", m.tokens)
 	}
-	if !strings.Contains(strings.Join(m.dialog, "\n"), "running → completed") {
-		t.Fatalf("缺少状态迁移行：%v", m.dialog)
+	// 终态不再打「running → completed」这种机器语言，换成一行业务摘要。
+	if !strings.Contains(strings.Join(m.dialog, "\n"), "✔ 已完成 · 输入 11 / 输出 5") {
+		t.Fatalf("缺少终态摘要行：%v", m.dialog)
 	}
 }
 

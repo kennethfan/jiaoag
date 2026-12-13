@@ -273,7 +273,9 @@ func (m *Model) handleMouseRelease(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd)
 	sel := m.sel
 	m.sel = selectionState{}
 	if !sel.moved {
-		// 单击不复制：误触不该往剪贴板里塞一个字。
+		// 单击不复制：误触不该往剪贴板里塞一个字。但它有一个明确语义——
+		// 点在工具分组的汇总行或折叠行上时展开/收起。
+		m.toggleGroupAtScreen(msg.Y)
 		return m, nil
 	}
 	text, lines := extractSelection(m.viewRows, sel)
@@ -287,6 +289,26 @@ func (m *Model) handleMouseRelease(msg tea.MouseReleaseMsg) (tea.Model, tea.Cmd)
 //
 // 结果只写状态栏：复制是隔几秒就要做一次的动作，往对话区塞提示会打断阅读，
 // 也把刚复制过的那段正文顶走。
+// toggleGroupAtScreen 把单击的屏幕行换算成对话条目，再交给工具分组与输出
+// 折叠行的开关。返回是否真的切换了某个可折叠项。
+func (m *Model) toggleGroupAtScreen(y int) bool {
+	if y < 0 || y >= len(m.viewRows) {
+		return false
+	}
+	row := m.viewRows[y]
+	if row.abs < 0 {
+		return false
+	}
+	idx := m.dialogIndexAt(row.abs)
+	if idx < 0 {
+		return false
+	}
+	if m.toggleToolGroupAt(idx) {
+		return true
+	}
+	return m.toggleFoldAt(idx)
+}
+
 func (m *Model) handleClipboard(msg clipboardMsg) (tea.Model, tea.Cmd) {
 	if msg.err != nil {
 		m.setNotice("⚠ 已用 OSC 52 写入剪贴板（终端可能不支持）", true)

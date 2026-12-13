@@ -123,3 +123,29 @@ func TestOpenServesSessionsWithoutNetwork(t *testing.T) {
 		t.Fatalf("事件帧缺少会话号: %+v", env)
 	}
 }
+
+// /status 的数据来自装配时的自述：策略与后端必须是真的，工具数不能为零。
+func TestOpenDescribesRuntime(t *testing.T) {
+	stack := open(t, writeConfig(t))
+	defer stack.Close()
+
+	info, err := stack.Core.RuntimeInfo(context.Background(), rpc.Owner())
+	if err != nil {
+		t.Fatalf("RuntimeInfo: %v", err)
+	}
+	if info.PolicyVersion == "" || info.PolicyHash == "" || info.PolicyRules == 0 {
+		t.Fatalf("策略信息不完整: %+v", info)
+	}
+	if info.Backend == "" {
+		t.Fatalf("缺少执行后端: %+v", info)
+	}
+	if info.BuiltinTools < 10 {
+		t.Fatalf("内置工具数不对: %d", info.BuiltinTools)
+	}
+	if info.MaxRounds == 0 {
+		t.Fatalf("轮次上限应回落到默认值: %+v", info)
+	}
+	if info.RuntimeID == "" || info.Kind == "" {
+		t.Fatalf("缺少运行时标识: %+v", info)
+	}
+}

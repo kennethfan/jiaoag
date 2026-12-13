@@ -451,6 +451,8 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 			s.handleAllowanceList(ctx, c, env)
 		case protocol.TypeAllowanceRevoke:
 			s.handleAllowanceRevoke(ctx, c, env)
+		case protocol.TypeRuntimeInfo:
+			s.handleRuntimeInfo(ctx, c, env)
 		case protocol.TypeProcList:
 			s.handleProcList(ctx, c, env)
 		case protocol.TypeProcStop:

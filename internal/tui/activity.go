@@ -60,7 +60,9 @@ func (m *Model) startToolCall(id, name string, raw json.RawMessage) {
 	if args := compactArgs(name, raw); args != "" {
 		line += " " + args
 	}
-	m.appendLine(line)
+	// 连续调用折成一个分组：这一行成为分组里的成员行，默认隐藏，
+	// 汇总行显示「4 次调用 · read_file×2 grep run_command · 1.2s」。
+	line = m.recordToolCall(id, name, line)
 	m.setActivity("执行 " + name)
 	if id == "" {
 		return
@@ -97,6 +99,14 @@ func (m *Model) finishToolCall(t domain.ToolResultPayload) {
 	if t.Tool == "skill" && !t.IsError {
 		suffix += " · 技能正文已载入"
 	}
+
+	m.finishToolGroupCall(toolCallResult{
+		id:         t.ToolCallID,
+		name:       t.Tool,
+		durationMS: int(t.DurationMS),
+		failed:     t.IsError,
+		denied:     t.Status == string(domain.ToolDenied),
+	})
 
 	if p, ok := m.toolPending[t.ToolCallID]; ok && t.ToolCallID != "" {
 		delete(m.toolPending, t.ToolCallID)
@@ -172,4 +182,45 @@ func compactArgs(name string, raw json.RawMessage) string {
 		return truncateDisplay(compact(string(raw)), 60)
 	}
 	return truncateDisplay(out, 60)
+}
+
+// isTerminalStatus 报告任务是否已经结束。
+func isTerminalStatus(status string) bool {
+	switch domain.TaskStatus(status) {
+	case domain.TaskCompleted, domain.TaskFailed, domain.TaskCanceled:
+		return true
+	}
+	return false
+}
+
+// taskSummaryLine 是任务终态的一行小结：轮数、输入/输出 token、总耗时。
+//
+// 状态栏只有合计 token，且任务结束后就归零重来；这行留在对话里，回看时
+// 还能知道「这一趟花了多少、跑了多久」。计时器在调用后清空，避免下一个
+// 任务沿用上一个的起点。
+func (m *Model) taskSummaryLine(s domain.TaskStatusPayload) string {
+	icon, label := "✔", "已完成"
+	switch s.To {
+	case domain.TaskFailed:
+		icon, label = "✖", "失败"
+	case domain.TaskCanceled:
+		icon, label = "⊝", "已取消"
+	}
+	parts := make([]string, 0, 3)
+	if s.Round > 0 {
+		parts = append(parts, fmt.Sprintf("%d 轮", s.Round))
+	}
+	if s.PromptTok+s.OutputTok > 0 {
+		parts = append(parts, fmt.Sprintf("输入 %s / 输出 %s",
+			humanTokens(s.PromptTok), humanTokens(s.OutputTok)))
+	}
+	if !m.taskStartedAt.IsZero() {
+		parts = append(parts, elapsedLabel(time.Since(m.taskStartedAt)))
+	}
+	m.taskStartedAt = time.Time{}
+	line := icon + " " + label
+	if len(parts) > 0 {
+		line += " · " + strings.Join(parts, " · ")
+	}
+	return line
 }

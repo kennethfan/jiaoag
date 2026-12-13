@@ -31,8 +31,10 @@ import (
 	notifypkg "github.com/kennethfan/jiaoag/internal/notify"
 	"github.com/kennethfan/jiaoag/internal/perm"
 	pluginpkg "github.com/kennethfan/jiaoag/internal/plugin"
+	"github.com/kennethfan/jiaoag/internal/protocol"
 	"github.com/kennethfan/jiaoag/internal/rpc"
 	serverpkg "github.com/kennethfan/jiaoag/internal/server"
+	"github.com/kennethfan/jiaoag/internal/skills"
 	"github.com/kennethfan/jiaoag/internal/store"
 	ticketpkg "github.com/kennethfan/jiaoag/internal/ticket"
 	"github.com/kennethfan/jiaoag/internal/tools"
@@ -361,6 +363,10 @@ func Open(ctx context.Context, opts Options) (*Stack, error) {
 
 	stack.Core = rpc.NewCore(application, cfg, log)
 	stack.Streams = rpc.NewStreams(application, log)
+	// 运行时自述在装配完成时定格：策略、后端、预算都不会在运行中变。
+	stack.Core.SetRuntimeInfo(func() protocol.RuntimeInfoPayload {
+		return describeRuntime(cfg, kind, stack.runtimeID, ruleset, backend, log)
+	})
 	if days := cfg.Storage.RetentionDays; days > 0 {
 		stack.stopRetention = make(chan struct{})
 		go retentionLoop(application, time.Duration(days)*24*time.Hour, stack.stopRetention, log)
@@ -519,22 +525,7 @@ func runtimeDeps(cfg *config.Config, log *slog.Logger, backend execpkg.Backend, 
 		Tools: func(ws *workspace.Workspace, env tools.RuntimeEnv) (*tools.Registry, error) {
 			env.EventLimit = cfg.Exec.EventLimit
 			env.LogLimit = cfg.Exec.LogLimit
-			base := []tools.Tool{
-				tools.NewReadFileWithRoots(ws, env.Roots),
-				tools.NewGrepWithRoots(ws, env.Roots),
-				tools.NewGlobWithRoots(ws, env.Roots),
-				tools.NewWriteFileWithRoots(ws, env.Roots), tools.NewEditFileWithRoots(ws, env.Roots),
-				tools.NewRunCommand(ws, env), tools.NewCheckCommand(ws, env),
-				tools.NewReadOutput(env), tools.NewStopCommand(env),
-				tools.NewGitStatus(ws, env), tools.NewGitDiff(ws, env), tools.NewGitLog(ws, env),
-			}
-			if cfg.Agent.MemoryEnabled() {
-				base = append(base, tools.NewRemember(ws))
-			}
-			// 技能索引与工具同源：catalog 由 app 按工作区加载后经 env 传进来。
-			if env.Skills != nil {
-				base = append(base, tools.NewSkill(env.Skills))
-			}
+			base := builtinTools(ws, env, cfg)
 			// MCP 是增强不是前提：server 起不来时该来源给出空列表，内置工具照常。
 			// 项目级 server 与全局同名时覆盖全局（mergeServers 统一处理）。
 			sources := []tools.Source{
@@ -574,6 +565,30 @@ func runtimeDeps(cfg *config.Config, log *slog.Logger, backend execpkg.Backend, 
 		ProjectMode:        cfg.Project.Mode,
 		Logger:             log,
 	}
+}
+
+// builtinTools 是内置工具集合（不含 MCP 与插件）。
+//
+// 单独抽出来是为了让 /status 能数清「这台运行时到底给了模型多少工具」，
+// 而不必为了报一个数字重新装配一遍注册表。
+func builtinTools(ws *workspace.Workspace, env tools.RuntimeEnv, cfg *config.Config) []tools.Tool {
+	base := []tools.Tool{
+		tools.NewReadFileWithRoots(ws, env.Roots),
+		tools.NewGrepWithRoots(ws, env.Roots),
+		tools.NewGlobWithRoots(ws, env.Roots),
+		tools.NewWriteFileWithRoots(ws, env.Roots), tools.NewEditFileWithRoots(ws, env.Roots),
+		tools.NewRunCommand(ws, env), tools.NewCheckCommand(ws, env),
+		tools.NewReadOutput(env), tools.NewStopCommand(env),
+		tools.NewGitStatus(ws, env), tools.NewGitDiff(ws, env), tools.NewGitLog(ws, env),
+	}
+	if cfg.Agent.MemoryEnabled() {
+		base = append(base, tools.NewRemember(ws))
+	}
+	// 技能索引与工具同源：catalog 由 app 按工作区加载后经 env 传进来。
+	if env.Skills != nil {
+		base = append(base, tools.NewSkill(env.Skills))
+	}
+	return base
 }
 
 // agentMaxRounds 把配置的轮数翻译成 agent 的约定：0 表示不限制，用 -1 表示。
@@ -794,4 +809,54 @@ func approvalSecret(cfg *config.Config) ([]byte, error) {
 		return nil, fmt.Errorf("写入 %s 失败: %w", path, err)
 	}
 	return []byte(value), nil
+}
+
+// describeRuntime 汇总这台运行时的行为边界，供 TUI 的 /status 展示。
+//
+// 这里刻意只做只读的静态描述：策略版本与后端在装配时定死，工具数量按当前
+// 工作区算一次——与真正发给模型的工具集合同源（builtinTools），不会因为
+// 报数而多起一个 MCP 进程。
+func describeRuntime(cfg *config.Config, kind, runtimeID string, ruleset *perm.Ruleset,
+	backend execpkg.Backend, log *slog.Logger) protocol.RuntimeInfoPayload {
+	wd, err := os.Getwd()
+	if err != nil {
+		wd = ""
+	}
+	info := protocol.RuntimeInfoPayload{
+		Kind:                kind,
+		RuntimeID:           runtimeID,
+		Workspace:           wd,
+		ServerVersion:       version.Version,
+		PolicyVersion:       ruleset.Version,
+		PolicyHash:          ruleset.Hash,
+		PolicyRules:         len(ruleset.Rules),
+		Backend:             backend.Name(),
+		WriteApproval:       cfg.Agent.WriteApprovalMode(),
+		ProjectMode:         cfg.Project.Mode,
+		MaxRounds:           cfg.Agent.MaxRoundsValue(),
+		MaxConcurrentTasks:  cfg.Agent.MaxConcurrentTasks,
+		ContextBudgetTokens: cfg.Agent.ContextBudgetTokenValue(),
+		ApprovalTTL:         cfg.Agent.ApprovalTTL,
+		MCPServers:          len(mcpServers(cfg)),
+		Plugins:             len(pluginServers(cfg)),
+		DBPath:              cfg.Storage.DBPath,
+	}
+	ws, err := workspace.New(wd)
+	if err != nil {
+		return info
+	}
+	catalog, errs := skills.Load(cfg.Agent.SkillDirsFor(), wd)
+	for _, e := range errs {
+		log.Warn("技能库部分不可用", "err", e)
+	}
+	if catalog != nil {
+		info.Skills = catalog.Len()
+		for _, sk := range catalog.Skills() {
+			if sk.Manual {
+				info.ManualSkills++
+			}
+		}
+	}
+	info.BuiltinTools = len(builtinTools(ws, tools.RuntimeEnv{Backend: backend, Skills: catalog}, cfg))
+	return info
 }

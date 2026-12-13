@@ -22,6 +22,9 @@ type Core struct {
 	app *app.App
 	cfg *config.Config
 	log *slog.Logger
+	// info 是启动时算好的运行时自述（策略版本、后端、预算……）。它由 boot
+	// 注入：这些值只在装配那一刻确定，运行期不会变。
+	info func() protocol.RuntimeInfoPayload
 }
 
 func NewCore(a *app.App, cfg *config.Config, log *slog.Logger) *Core {
@@ -572,3 +575,17 @@ var _ Service = (*Core)(nil)
 
 // 让 fmt 保持被引用：错误消息里常用 %s，保留统一格式化入口。
 var _ = fmt.Sprintf
+
+// SetRuntimeInfo 注入运行时自述。未注入时 RuntimeInfo 返回零值——那说明
+// 这个 Core 是测试或旧装配路径建的，界面只显示「未知」。
+func (c *Core) SetRuntimeInfo(fn func() protocol.RuntimeInfoPayload) {
+	c.info = fn
+}
+
+// RuntimeInfo 报告运行时受哪些约束。只读，任何令牌都能看。
+func (c *Core) RuntimeInfo(ctx context.Context, p Principal) (protocol.RuntimeInfoPayload, error) {
+	if c.info == nil {
+		return protocol.RuntimeInfoPayload{}, nil
+	}
+	return c.info(), nil
+}
