@@ -1972,6 +1972,7 @@ func (m *Model) View() tea.View {
 		fixed(1)
 	}
 	if hasPanel {
+		panelLines = m.decoratePanel(panelLines, l.Left)
 		left = append(left, fitPanel(panelLines, l.Panel)...)
 		fixed(l.Panel)
 		if l.Modal > 0 {
@@ -2133,6 +2134,51 @@ func fitPanel(lines []string, h int) []string {
 	}
 	for len(out) < h {
 		out = append(out, "")
+	}
+	return out
+}
+
+// decoratePanel 给面板套统一外观：标题强调、分隔线压暗并换成 ASCII、
+// 底栏提示压暗，整块在左栏里居中。
+//
+// 各面板仍各自产文本——它们的内容形状差别太大（diff、会话列表、进程表），
+// 强行抽成组件只会把差异藏进参数。但"看起来是同一个应用"靠的正是这四件事：
+// 标题、分隔线、底栏、边距。
+func (m *Model) decoratePanel(lines []string, left int) []string {
+	if len(lines) == 0 {
+		return lines
+	}
+	s := m.styler
+	out := make([]string, 0, len(lines))
+	for i, line := range lines {
+		plain := stripANSI(line)
+		trimmed := strings.TrimSpace(plain)
+		isRule := len([]rune(trimmed)) >= 8 &&
+			strings.Trim(trimmed, "─-") == ""
+		switch {
+		case isRule:
+			// 旧面板用 ─（U+2500）画分隔线：它在部分终端是双宽，整行会折行。
+			// 只替换"整行都是分隔符"的行，正文里出现的 ─ 保持原样。
+			line = s.paint(styleFaint, strings.Repeat("-", displayWidth(plain)))
+		case i == 0:
+			if !strings.Contains(line, "\x1b") {
+				line = s.paint(styleAccent, line)
+			}
+		case i == len(lines)-1:
+			if !strings.Contains(line, "\x1b") {
+				line = s.paint(styleMuted, line)
+			}
+		}
+		out = append(out, line)
+	}
+	// 居中：面板宽 72（panelWidth），左栏更宽时左右各留一半。
+	margin := (left - panelWidth) / 2
+	if margin <= 0 {
+		return out
+	}
+	pad := strings.Repeat(" ", margin)
+	for i := range out {
+		out[i] = pad + out[i]
 	}
 	return out
 }
