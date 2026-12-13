@@ -98,6 +98,13 @@ type Model struct {
 	procsPanel *procsPanelView
 	// statusPanel 非空表示 /status 的运行时自述面板打开（只读）。
 	statusPanel *statusPanelView
+	// usagePanel 表示 /usage 面板打开：本会话的用量与花费明细。
+	usagePanel bool
+	// 用量累计：任务数、输入/输出 token、按模型分组。只在任务终态累加。
+	usageTasks   int
+	usagePrompt  int
+	usageOutput  int
+	usageByModel map[string]*modelUsage
 	// costUSD 是本次运行里本会话累计的花费（美元），按 provider 配置的单价
 	// 折算；costKnown 表示会话的供应商有配价（没配就不显示，不猜）。
 	costUSD   float64
@@ -814,6 +821,9 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.procsPanel != nil {
 		return m.handleProcsKey(key)
 	}
+	if m.usagePanel {
+		return m.handleUsageKey(key)
+	}
 	if m.statusPanel != nil {
 		return m.handleStatusKey(key)
 	}
@@ -1018,6 +1028,12 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.input = ""
 			m.appendLine("正在获取后台进程…")
 			return m, sendCmd(m.conn, protocol.TypeProcList, protocol.ProcListPayload{})
+		}
+		// /usage 是本会话的用量与花费明细：数据在本地累计，不需要服务端。
+		if text == "/usage" {
+			m.input = ""
+			m.usagePanel = true
+			return m, nil
 		}
 		// /status 只读自述：策略、后端、写入审批、预算与工具来源。
 		if text == "/status" {
@@ -1708,6 +1724,7 @@ func (m *Model) handleEvent(env protocol.Envelope) tea.Cmd {
 				// 累计 token 只在终态是"整趟的量"，这里折一次价；中途每个状态
 				// 都加会把同一次用量重复计费。
 				m.addTaskCost(s.PromptTok, s.OutputTok)
+				m.addTaskUsage(m.turnModel, s.PromptTok, s.OutputTok)
 				if tid == m.runTaskID || m.runTaskID == "" {
 					m.appendLine(m.taskSummaryLine(s))
 				}
@@ -2103,6 +2120,8 @@ func (m *Model) panelText() (string, bool) {
 		return m.renderSkillPanel(), true
 	case m.mcpPanel != nil:
 		return m.renderMCPPanel(), true
+	case m.usagePanel:
+		return m.renderUsagePanel(), true
 	case m.statusPanel != nil:
 		return m.renderStatusPanel(), true
 	case m.allowancePanel != nil:
@@ -2724,6 +2743,7 @@ func (m *Model) helpRows() [][2]string {
 		{"/mcp", "MCP server 与工具数"},
 		{"/allow /ps", "本会话放行列表 / 后台进程（含孤儿），都能撤销、停止或删记录"},
 		{"/status", "运行时自述：策略与后端、写入审批、预算、工具与技能来源"},
+		{"/usage", "本会话用量：任务数、输入/输出 token、花费、按模型拆分"},
 		{"/roots", "会话挂载的附加根"},
 		{"/new", "新开一条会话（作为新标签，旧会话继续在后台跑）"},
 		{"/sessions", "会话列表：切换、改名、删除"},
@@ -2877,6 +2897,9 @@ func (m *Model) resetView() {
 	m.mcpPanel = nil
 	m.procsPanel = nil
 	m.statusPanel = nil
+	m.usagePanel = false
+	m.usageTasks, m.usagePrompt, m.usageOutput = 0, 0, 0
+	m.usageByModel = nil
 	m.sessionsPanel = nil
 	m.round, m.tokens = 0, 0
 	m.costUSD, m.costKnown = 0, false

@@ -63,3 +63,38 @@ func formatUSD(v float64) string {
 	}
 	return fmt.Sprintf("$%.2f", v)
 }
+
+// modelUsage 是单个模型在本会话里的累计用量。
+type modelUsage struct {
+	tasks  int
+	prompt int
+	output int
+}
+
+// addTaskUsage 在任务终态累计用量。它和 addTaskCost 分开：没有配价时
+// 也要能看用量，价格只是可选的第二层。
+func (m *Model) addTaskUsage(model string, promptTokens, completionTokens int) {
+	if promptTokens+completionTokens == 0 {
+		return
+	}
+	if model == "" {
+		model = m.sessionModel
+	}
+	if model == "" {
+		model = "(未知模型)"
+	}
+	m.usageTasks++
+	m.usagePrompt += promptTokens
+	m.usageOutput += completionTokens
+	if m.usageByModel == nil {
+		m.usageByModel = make(map[string]*modelUsage)
+	}
+	u := m.usageByModel[model]
+	if u == nil {
+		u = &modelUsage{}
+		m.usageByModel[model] = u
+	}
+	u.tasks++
+	u.prompt += promptTokens
+	u.output += completionTokens
+}

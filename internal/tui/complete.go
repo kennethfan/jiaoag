@@ -29,6 +29,7 @@ var commandHints = []commandHint{
 	{name: "/allow", usage: "", desc: "本会话放行列表（可撤销）"},
 	{name: "/ps", usage: "", desc: "后台进程（含孤儿）"},
 	{name: "/status", usage: "", desc: "运行时自述：策略、后端、预算"},
+	{name: "/usage", usage: "", desc: "本会话用量与花费明细"},
 	{name: "/roots", usage: "", desc: "会话挂载的附加根"},
 	{name: "/new", usage: "", desc: "新开一条会话（作为新标签，旧会话继续在后台跑）"},
 	{name: "/sessions", usage: "", desc: "会话列表：切换、改名、删除"},
