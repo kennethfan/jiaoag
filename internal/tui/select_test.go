@@ -121,9 +121,8 @@ func TestMouseDragCopiesSelection(t *testing.T) {
 	if strings.Contains(strings.Join(m.dialog, "\n"), "已复制") {
 		t.Fatalf("复制结果不该写进对话区：%v", m.dialog)
 	}
-	bar := stripANSI(m.renderStatusBar(120, false))
-	if !strings.Contains(bar, "已复制 1 行 / 5 字符") {
-		t.Fatalf("状态栏没渲染提示：%q", bar)
+	if bar := footerText(m, 120, false); !strings.Contains(bar, "已复制 1 行 / 5 字符") {
+		t.Fatalf("composer 底行没渲染提示：%q", bar)
 	}
 
 	// 下一次按键就清掉，避免过期信息留在底部。

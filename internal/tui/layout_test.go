@@ -258,8 +258,8 @@ func TestInlineModeKeepsFullHistory(t *testing.T) {
 	}
 }
 
-// 键位提示并进状态栏：宽屏带提示，窄屏先丢提示，别挤掉模型与用量。
-func TestStatusBarCarriesHintsWhenRoomAllows(t *testing.T) {
+// 键位提示在 composer 底行右侧：宽屏带提示，窄屏先丢提示，别挤掉模型与状态。
+func TestComposerCarriesHintsWhenRoomAllows(t *testing.T) {
 	m := newModel(t)
 	m.opts.Workspace = "/tmp/repo"
 	m.sessionID = "ses_1"
@@ -268,26 +268,28 @@ func TestStatusBarCarriesHintsWhenRoomAllows(t *testing.T) {
 	m.skillCatalog = []protocol.SkillInfo{{Name: "grilling"}, {Name: "ask-matt", Manual: true}}
 	m.tokens = 12000
 
-	wide := stripANSI(m.renderStatusBar(140, true))
+	wide := footerText(m, 140, false)
 	if !strings.Contains(wide, "enter 发送") {
-		t.Fatalf("宽屏状态栏应带键位提示：%q", wide)
+		t.Fatalf("宽屏 composer 底行应带键位提示：%q", wide)
 	}
 	if !strings.Contains(wide, "agnes-3.0-flash") {
 		t.Fatalf("宽屏丢了模型：%q", wide)
 	}
-	if displayWidth(wide) > 141 {
-		t.Fatalf("状态栏超宽：%d 列", displayWidth(wide))
+	for _, line := range strings.Split(wide, "\n") {
+		if displayWidth(line) > 140 {
+			t.Fatalf("composer 行超宽（%d 列）：%q", displayWidth(line), line)
+		}
 	}
 
-	narrow := stripANSI(m.renderStatusBar(60, true))
+	narrow := footerText(m, 40, false)
 	if strings.Contains(narrow, "enter 发送") {
 		t.Fatalf("窄屏应先丢键位提示：%q", narrow)
 	}
 
-	// 面板打开时由面板底栏负责键位，状态栏不再重复。
-	panel := stripANSI(m.renderStatusBar(140, false))
-	if strings.Contains(panel, "enter 发送") {
-		t.Fatalf("面板态状态栏不该重复键位：%q", panel)
+	// 面板打开时提示换成面板的键，不再显示「enter 发送」。
+	m.help = true
+	if panel := footerText(m, 140, true); strings.Contains(panel, "enter 发送") {
+		t.Fatalf("面板态不该重复输入区键位：%q", panel)
 	}
 }
 
@@ -414,9 +416,8 @@ func TestDockHeightIsConstant(t *testing.T) {
 func TestStatusBarHasNoSessionLabel(t *testing.T) {
 	m := newModel(t)
 	m.sessionTitle = "修登录超时"
-	bar := stripANSI(m.renderStatusBar(140, false))
-	if strings.Contains(bar, "▤") {
-		t.Fatalf("状态栏不该再重复会话标题：%s", bar)
+	if strings.Contains(footerText(m, 140, false)+statusText(m, 140), "▤") {
+		t.Fatal("底部不该再重复会话标题")
 	}
 }
 
@@ -427,18 +428,21 @@ func TestStatusBarShowsModelTokensAndContext(t *testing.T) {
 	m.contextTokens = 5200
 	m.contextBudget = 32000
 
-	bar := stripANSI(m.renderStatusBar(140, false))
-	for _, want := range []string{"agnes/agnes-3.0-flash", "12.4k tok", "ctx 5.2k/32k"} {
-		if !strings.Contains(bar, want) {
-			t.Fatalf("状态栏缺少 %q：%s", want, bar)
+	if footer := footerText(m, 140, false); !strings.Contains(footer, "agnes-3.0-flash") {
+		t.Fatalf("composer 底行缺少模型：%s", footer)
+	}
+	status := statusText(m, 140)
+	for _, want := range []string{"12.4k tok", "5.2k (16%)"} {
+		if !strings.Contains(status, want) {
+			t.Fatalf("状态行缺少 %q：%s", want, status)
 		}
 	}
 
 	// 预算未知时只报占用，不编一个分母。
 	m.contextBudget = 0
-	bar = stripANSI(m.renderStatusBar(140, false))
-	if !strings.Contains(bar, "ctx 5.2k") || strings.Contains(bar, "ctx 5.2k/") {
-		t.Fatalf("无预算时不该带分母：%s", bar)
+	status = statusText(m, 140)
+	if !strings.Contains(status, "5.2k") || strings.Contains(status, "5.2k (") {
+		t.Fatalf("无预算时不该带百分比：%s", status)
 	}
 }
 

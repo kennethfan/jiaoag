@@ -103,17 +103,17 @@ func TestRoundSeparatorStartsAtSecondRound(t *testing.T) {
 	}
 }
 
-func TestActivityShowsElapsedInStatusBar(t *testing.T) {
+func TestActivityShowsElapsedInComposer(t *testing.T) {
 	m := newModel(t)
 	m = feed(t, m, string(domain.EventRoundStarted), domain.RoundStartedPayload{Round: 1})
 	m.activityAt = time.Now().Add(-65 * time.Second)
 
-	bar := stripANSI(m.renderStatusBar(140, false))
+	bar := footerText(m, 140, false)
 	if !strings.Contains(bar, "等待模型响应") {
-		t.Fatalf("状态栏应显示当前动作: %q", bar)
+		t.Fatalf("composer 底行应显示当前动作: %q", bar)
 	}
 	if !strings.Contains(bar, "1m05s") {
-		t.Fatalf("状态栏应显示已耗时: %q", bar)
+		t.Fatalf("composer 底行应显示已耗时: %q", bar)
 	}
 }
 
@@ -126,8 +126,8 @@ func TestActivityClearedOnTerminal(t *testing.T) {
 	if m.activity != "" {
 		t.Fatalf("任务结束应清掉当前动作，实际 %q", m.activity)
 	}
-	if strings.Contains(stripANSI(m.renderStatusBar(140, false)), "⏱") {
-		t.Fatal("任务结束后状态栏不该再显示耗时")
+	if strings.Contains(footerText(m, 140, false), "⏱") {
+		t.Fatal("任务结束后 composer 底行不该再显示耗时")
 	}
 }
 
@@ -154,8 +154,8 @@ func TestCompactArgsHidesJSONPlumbing(t *testing.T) {
 func TestActivitySurvivesNarrowStatusBar(t *testing.T) {
 	m := newModel(t)
 	m = feed(t, m, string(domain.EventRoundStarted), domain.RoundStartedPayload{Round: 3})
-	bar := stripANSI(m.renderStatusBar(72, false))
+	bar := footerText(m, 72, false)
 	if !strings.Contains(bar, "等待模型响应") {
-		t.Fatalf("72 列时也应保留当前动作（可丢的是任务号与轮次）: %q", bar)
+		t.Fatalf("72 列时也应保留当前动作（可丢的是键位提示）: %q", bar)
 	}
 }
