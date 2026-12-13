@@ -98,6 +98,16 @@ type Model struct {
 	procsPanel *procsPanelView
 	// statusPanel 非空表示 /status 的运行时自述面板打开（只读）。
 	statusPanel *statusPanelView
+	// sideMCP 是右栏用的 MCP 连接快照：会话切换时自动拉一次（不启动进程）。
+	sideMCP       []protocol.MCPServerInfo
+	mcpFetching   bool
+	mcpFetchedFor string
+	mcpPanelAsked bool
+	// sideInfo 是 /status 的数据源在右栏的缓存：策略、执行后端、写入审批、
+	// 工具与插件计数。连接建立后自动拉一次，之后只在 /status 时刷新。
+	sideInfo     *protocol.RuntimeInfoPayload
+	infoFetching bool
+	infoAsked    bool
 	// folds 记住命令输出被折叠的尾部：点折叠行可以就地展开/收起。
 	// 按文本定位而不是记行号——对话随时会被插入、裁头，行号不成立。
 	folds []*outputFold
@@ -598,6 +608,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case connectedMsg:
 		m.conn = msg.conn
 		m.status = fmt.Sprintf("已连接 %s · 服务端 %s", m.opts.URL, msg.hello.ServerVersion)
+		// 右栏要显示运行约束（策略 / 执行后端 / 写入审批）：连上就问一次，
+		// 这些值在进程生命周期内不会变，失败也不影响对话。
+		cmds := []tea.Cmd{waitForEnvelope(m.conn)}
+		if !m.infoFetching && m.sideInfo == nil {
+			m.infoFetching = true
+			cmds = append(cmds, sendCmd(m.conn, protocol.TypeRuntimeInfo, struct{}{}))
+		}
 		if m.sessionID != "" {
 			// 断线重连 / --session 恢复：从本地最后一条持久事件之后增量回放。
 			//
@@ -611,14 +628,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.stream = ""
 				m.approval = nil
 			}
-			return m, tea.Batch(
-				waitForEnvelope(m.conn),
-				sendCmd(m.conn, protocol.TypeEventSubscribe, protocol.EventSubscribePayload{
-					SessionID: m.sessionID,
-					FromSeq:   from,
-					Batch:     true,
-				}),
-			)
+			cmds = append(cmds, sendCmd(m.conn, protocol.TypeEventSubscribe, protocol.EventSubscribePayload{
+				SessionID: m.sessionID,
+				FromSeq:   from,
+				Batch:     true,
+			}))
+			return m, tea.Batch(cmds...)
 		}
 		m.resetView()
 		m.sessionID = ""
@@ -626,10 +641,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// 没有才新建。每次启动都新建会让历史会话变成一堆看不见的孤儿。
 		m.restoring = true
 		m.status = "正在载入本目录的会话…"
-		return m, tea.Batch(
-			waitForEnvelope(m.conn),
-			sendCmd(m.conn, protocol.TypeSessionManage, protocol.SessionManagePayload{Workspace: m.opts.Workspace}),
-		)
+		cmds = append(cmds, sendCmd(m.conn, protocol.TypeSessionManage, protocol.SessionManagePayload{Workspace: m.opts.Workspace}))
+		return m, tea.Batch(cmds...)
 
 	case envelopeMsg:
 		next := m.handleEnvelope(msg.env)
@@ -733,6 +746,12 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	// ctrl+f 切全屏：全屏时状态栏才真正钉在终端底行，代价是退出后没有
 	// scrollback。属于显示偏好，任何面板打开时都可以切。
+	// ctrl+o 展开/收起最近一组工具活动：鼠标点汇总行只有"知道点哪儿"的人
+	// 才会用，键盘要有一条可发现的路。
+	if key == "ctrl+o" {
+		m.toggleLastToolGroup()
+		return m, nil
+	}
 	if key == "ctrl+t" {
 		// 三态循环：窗口 → 全文 → 折叠成一行 → 窗口。默认给窗口：
 		// 思考是解释「为什么这么做」的旁注，但完全藏起来又看不出模型在干什么。
@@ -967,6 +986,7 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		// /mcp 只读展示当前工作区的 MCP server：起了哪些、各几个工具、什么信任级别。
 		if text == "/mcp" {
 			m.input = ""
+			m.mcpPanelAsked = true
 			m.appendLine("正在获取 MCP server 列表…")
 			return m, sendCmd(m.conn, protocol.TypeMCPList, protocol.MCPListPayload{
 				SessionID: m.sessionID,
@@ -987,6 +1007,7 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		// /status 只读自述：策略、后端、写入审批、预算与工具来源。
 		if text == "/status" {
 			m.input = ""
+			m.infoAsked = true
 			m.appendLine("正在获取运行时信息…")
 			return m, sendCmd(m.conn, protocol.TypeRuntimeInfo, struct{}{})
 		}
@@ -1322,6 +1343,15 @@ func (m *Model) handleEnvelope(env protocol.Envelope) tea.Cmd {
 		if err := env.Decode(&p); err != nil {
 			return nil
 		}
+		m.mcpFetching = false
+		// 会话级快照：右栏一直显示它，/mcp 只是同一个数据源的详细视图。
+		m.sideMCP = p.Servers
+		m.mcpFetchedFor = m.sessionID
+		asked := m.mcpPanelAsked
+		m.mcpPanelAsked = false
+		if !asked {
+			return nil
+		}
 		if len(p.Servers) == 0 {
 			m.appendLine("没有配置 MCP server：检查 mcp.servers 或工作区的 .jiaoag/mcp.yaml")
 			return nil
@@ -1373,6 +1403,13 @@ func (m *Model) handleEnvelope(env protocol.Envelope) tea.Cmd {
 		var p protocol.RuntimeInfoPayload
 		if err := env.Decode(&p); err != nil {
 			m.appendLine("读取运行时信息失败：" + err.Error())
+			return nil
+		}
+		m.infoFetching = false
+		m.sideInfo = &p
+		asked := m.infoAsked
+		m.infoAsked = false
+		if !asked {
 			return nil
 		}
 		m.statusPanel = newStatusPanel(p)
@@ -1840,6 +1877,14 @@ func (m *Model) showApprovalRequest(a domain.ApprovalRequestedPayload, announce 
 	}
 }
 
+// View 渲染一帧。
+//
+// 两栏：左栏是标签、对话、composer 与状态行；右栏（≥120 列）常驻 agent 自身
+// 的信息——上下文占用、用量、队列、技能、MCP 连接。右栏一直在，所以审批时
+// 也能看见「这次写入会不会影响上下文」。
+//
+// 硬约束：全屏时每帧行数恰等于终端高度。多一行 alt screen 就会积压滚动，
+// 用户往上翻会看到旧帧、底部输入框被顶走。
 func (m *Model) View() tea.View {
 	width := m.width
 	if width <= 0 {
@@ -1850,86 +1895,435 @@ func (m *Model) View() tea.View {
 		height = 30
 	}
 
-	// 对话正文左右各留一列空白：文字贴着屏幕边缘时，长段落读起来很挤。
-	// 面板与流式段落也走同一个缩进，避免行首参差。
-	// 一、内容：历史 + 正在流式的段落。样式只在渲染时施加，
-	// m.dialog 里始终是纯文本，回放与测试都不受颜色影响。
-	content := make([]string, 0, len(m.dialog)+1)
-	// contentMeta 与 content 逐行对应：记下纯文本与软折行分组，鼠标框选
-	// 与复制靠它把屏幕坐标还原成文字。
-	contentMeta := make([]viewLine, 0, len(m.dialog)+1)
-	group := 0
-	// curShade 由下面遍历 dialog 时按「块」翻转：斑马底色以块为单位交替。
-	curShade := false
-	appendContent := func(styled string) {
-		// 左右各留一列，文字不贴着屏幕边缘；宽度先扣掉再折行，底色仍按整宽铺。
-		inner := width - 2*contentPadding
-		if inner < 1 {
-			inner = 1
-		}
-		for _, seg := range strings.Split(styled, "\n") {
-			for _, row := range wrapStyled(seg, inner) {
-				row = contentIndent + row
-				// 底色必须等折行之后上：只有知道这一行的真实宽度，才能补满整行。
-				row = m.styler.shade(row, curShade, width)
-				content = append(content, row)
-				// 流式段末尾的光标不属于正文，复制时去掉。
-				contentMeta = append(contentMeta, viewLine{
-					text:       strings.TrimSuffix(strings.TrimPrefix(stripANSI(row), contentIndent), "▏"),
-					group:      group,
-					abs:        len(contentMeta),
-					selectable: true,
-				})
-			}
-			group++
+	// 面板先量高度：它决定内容区还能留几行。
+	panelText, hasPanel := m.panelText()
+	var panelLines []string
+	if hasPanel {
+		panelLines = strings.Split(strings.TrimRight(panelText, "\n"), "\n")
+	}
+	l := newLayout(width, height, m.inputVisualRows(width), len(panelLines))
+	if !m.fullscreen {
+		// 内联模式没有固定视口：右栏与裁剪都不成立，保留 scrollback。
+		l.Side = 0
+		l.Left = width
+	}
+
+	// 一、左栏各行。meta 与 out 逐行对应，只为了框选：非内容行不可选。
+	left := make([]string, 0, height)
+	meta := make([]viewLine, 0, height)
+	fixed := func(n int) {
+		for i := 0; i < n; i++ {
+			meta = append(meta, viewLine{group: -1, abs: -1})
 		}
 	}
-	// 本帧还在的汇总行：汇总行被裁头裁掉后，隐藏成员行就等于删掉这段历史，
-	// 所以那种情况下成员行必须退化成逐行显示。
+	left = append(left, m.tabLine(l.Left))
+	fixed(1)
+
+	// 内容区永远在：面板打开时它退到面板上方，仍留 panelMinContent 行，
+	// 否则用户看不见自己在批哪一段。
+	// 斜杠补全浮层贴在 composer 上方：它是底部浮层而不是面板——输入行仍可
+	// 继续打字。面板打开时由面板自己占位，不再叠一层。
+	var compRows []string
+	if !hasPanel {
+		compRows = m.renderCompletion(l.Left)
+	}
+	rows, rowsMeta := m.buildContentRows(l.Left)
+	// 键盘选择的坐标空间是完整内容行：视口裁剪只影响渲染。
+	m.contentRows = append([]viewLine(nil), rowsMeta...)
+	m.contentHeight = len(rowsMeta)
+	avail := l.Content() - len(compRows)
+	if avail < 1 {
+		avail = 1
+	}
+	rows, rowsMeta = m.windowContent(rows, rowsMeta, avail)
+	// 内联模式没有固定视口：面板打开时若仍铺全部历史，面板会被推到屏幕外，
+	// 所以这种情况下只画面板——用户打开它就是要看它。
+	if m.fullscreen || !hasPanel {
+		left = append(left, rows...)
+		meta = append(meta, rowsMeta...)
+	}
+	for _, row := range compRows {
+		left = append(left, padDisplay(truncateDisplay(row, l.Left), l.Left))
+		fixed(1)
+	}
+	if hasPanel {
+		left = append(left, fitPanel(panelLines, l.Panel)...)
+		fixed(l.Panel)
+		if l.Modal > 0 {
+			left = append(left, "")
+			fixed(1)
+		}
+	} else if l.Gap > 0 {
+		left = append(left, "")
+		fixed(1)
+	}
+	left = append(left, m.composerLines(l.Left, hasPanel)...)
+	fixed(l.Composer)
+	left = append(left, m.statusLine(l.Left))
+	fixed(1)
+
+	// 二、右栏：整高，窄屏为空。
+	var side []string
+	if l.Side > 0 {
+		side = m.renderSidebar(l.Side-1, l.Height)
+	}
+
+	// 三、拼装。左栏补到 Left 宽，再一条竖线（背景着色的空格），再右栏。
+	var out []string
+	if !m.fullscreen {
+		out = left
+	} else {
+		out = make([]string, 0, height)
+		for i := 0; i < height; i++ {
+			line := ""
+			if i < len(left) {
+				line = left[i]
+			}
+			line = padDisplay(truncateDisplay(line, l.Left), l.Left)
+			if l.Side > 0 {
+				line += m.styler.gutter(bgSurfaceAlt) + side[i]
+				// 右栏同样可选中：策略指纹、MCP 名字、上下文数字都要能复制。
+				if i < len(meta) {
+					if text := strings.TrimRight(stripANSI(side[i]), " "); strings.TrimSpace(text) != "" {
+						meta[i].side = text
+						meta[i].sideOff = l.Left + 1
+						meta[i].selectable = true
+					}
+				}
+			}
+			if displayWidth(line) > width {
+				line = truncateDisplay(line, width)
+			}
+			out = append(out, line)
+		}
+	}
+
+	// 四、框选高亮。坐标是屏幕列：内容行前面有前缀，先减掉 off 再切文字。
+	if m.selectMode || m.sel.active {
+		for i := 0; i < len(out) && i < len(meta); i++ {
+			v := meta[i]
+			if !v.selectable {
+				continue
+			}
+			key := i
+			if m.sel.absolute {
+				key = v.abs
+				if key < 0 {
+					// 右栏行没有内容行号：键盘选择只覆盖对话正文。
+					continue
+				}
+			}
+			rowWidth := displayWidth(v.text) + v.off
+			if v.side != "" {
+				rowWidth = v.sideOff + displayWidth(v.side)
+			}
+			from, to, on := m.sel.span(key, rowWidth)
+			left := v.lead + v.text
+			if on {
+				lf, lt := from-v.off, to-v.off
+				if from < v.off {
+					lf = 0
+				}
+				if lt >= 0 && lt >= lf {
+					left = v.lead + highlightCells(v.text, lf, lt, m.styler.enabled)
+				}
+			}
+			if v.side != "" {
+				sideOut := v.side
+				if on && to >= v.sideOff {
+					sf := from - v.sideOff
+					if sf < 0 {
+						sf = 0
+					}
+					sideOut = highlightCells(v.side, sf, to-v.sideOff, m.styler.enabled)
+				}
+				left = padDisplay(left, l.Left) + m.styler.gutter(bgSurfaceAlt) + sideOut
+			}
+			out[i] = left
+			if m.selectMode && !m.sel.active && v.abs == m.keyCursor.row {
+				col := m.keyCursor.col - v.off
+				out[i] = v.lead + highlightCells(v.text, col, col, m.styler.enabled)
+			}
+		}
+	}
+	m.viewRows = meta
+
+	// 全屏帧末尾不能多一个换行：帧高会变成 height+1，终端随之滚一行。
+	text := strings.Join(out, "\n")
+	if !m.fullscreen {
+		text += "\n"
+	}
+	view := tea.NewView(text)
+	view.AltScreen = m.fullscreen
+	if m.mouse && m.fullscreen {
+		view.MouseMode = tea.MouseModeCellMotion
+	}
+	return view
+}
+
+// panelText 返回当前打开的面板文本（没有面板时 has 为 false）。
+func (m *Model) panelText() (string, bool) {
+	switch {
+	case m.approval != nil && !m.approval.collapsed:
+		return m.renderApprovalPanel(), true
+	case m.queuePanel != nil:
+		return m.renderQueuePanel(), true
+	case m.modelPanel != nil:
+		return m.renderModelPanel(), true
+	case m.skillPanel != nil:
+		return m.renderSkillPanel(), true
+	case m.mcpPanel != nil:
+		return m.renderMCPPanel(), true
+	case m.statusPanel != nil:
+		return m.renderStatusPanel(), true
+	case m.allowancePanel != nil:
+		return m.renderAllowancePanel(), true
+	case m.procsPanel != nil:
+		return m.renderProcsPanel(), true
+	case m.sessionsPanel != nil:
+		return m.renderSessionsPanel(), true
+	case m.help:
+		return m.renderHelpPanel(), true
+	}
+	return "", false
+}
+
+// fitPanel 把面板文本裁/补到恰好 h 行。
+//
+// 面板自己声明的行数是"理想值"：小终端上必须让位给内容区，否则用户看不到
+// 自己在批哪一段。被裁时补一行提示，而不是静默截断。
+func fitPanel(lines []string, h int) []string {
+	out := make([]string, 0, h)
+	if len(lines) > h {
+		keep := h
+		if keep > 1 {
+			keep = h - 1
+		}
+		out = append(out, lines[:keep]...)
+		if h > 1 {
+			out = append(out, "…（面板内容超出终端高度，调高窗口可看全）")
+		}
+	} else {
+		out = append(out, lines...)
+	}
+	for len(out) < h {
+		out = append(out, "")
+	}
+	return out
+}
+
+// inputVisualRows 是输入区需要的行数（1..4）。composer 用它算高度，
+// 所以必须与 composerLines 的折行方式完全一致。
+func (m *Model) inputVisualRows(width int) int {
+	if m.sessionID == "" || m.renamingSession != "" && m.input == "" {
+		return composerInputMin
+	}
+	room := width - 4 // 左右竖线各 1 列，正文再留 2 列内边距
+	if room < 8 {
+		room = 8
+	}
+	rows := len(wrapStyled(m.input, room))
+	return clampInt(rows, composerInputMin, composerInputMax)
+}
+
+// composerLines 渲染 composer：顶边、输入 1..4 行、框内底行。
+//
+// 框内底行同时承载模型信息与「此刻在干什么」——它们每秒都可能变，放在这里
+// 才能一眼扫到；策略与预算这类"想查才看"的进 /status 与右栏。
+func (m *Model) composerLines(width int, modal bool) []string {
+	s := m.styler
+	lines := make([]string, 0, composerInputMax+2)
+	lines = append(lines, s.paint(styleFaint, strings.Repeat("-", width)))
+
+	inner := width - 2
+	if inner < 4 {
+		inner = 4
+	}
+	text := m.input
+	if modal {
+		// 面板占住输入位置：这里给一句说明，而不是留一条看不懂的空白。
+		text = "面板打开中，esc 返回"
+	}
+	rows := wrapStyled(text, inner-2)
+	if len(rows) == 0 {
+		rows = []string{""}
+	}
+	if len(rows) > composerInputMax {
+		rows = rows[len(rows)-composerInputMax:]
+	}
+	for i, chunk := range rows {
+		body := "  " + chunk
+		if i == len(rows)-1 && !modal && m.sessionID != "" {
+			body += s.paint(styleAccent, "▏")
+		}
+		lines = append(lines, m.composerRow(body, width))
+	}
+
+	// 框内底行：左「模型 · 状态 · 动作」，右「键位提示」。
+	left := make([]string, 0, 4)
+	if m.sessionModel != "" {
+		left = append(left, s.paint(styleStrong, m.sessionModel))
+	}
+	if m.sessionProvider != "" {
+		left = append(left, s.paint(styleMuted, m.sessionProvider))
+	}
+	left = append(left, m.statusChip())
+	if n := len(m.queue); n > 0 {
+		left = append(left, s.paint(styleWarn, fmt.Sprintf("排队 %d", n)))
+	}
+	if m.forcedModel != "" {
+		left = append(left, s.paint(styleWarn, "下一条 "+m.forcedModel))
+	}
+	if m.activity != "" {
+		left = append(left, s.paint(styleMuted, fmt.Sprintf("⏱ %s %s", elapsedLabel(time.Since(m.activityAt)), m.activity)))
+	}
+	if m.notice != "" {
+		kind := styleOK
+		if m.noticeErr {
+			kind = styleWarn
+		}
+		left = append(left, s.paint(kind, m.notice))
+	}
+	leftLine := strings.Join(left, s.paint(styleFaint, " · "))
+	if displayWidth(leftLine) > inner {
+		leftLine = truncateDisplay(leftLine, inner)
+	}
+	right := s.paint(styleFaint, m.fitHints(inner-displayWidth(leftLine)-2))
+	lines = append(lines, m.composerRowWithRight(leftLine, right, width))
+	return lines
+}
+
+// composerRow 给一行套上左右竖线。竖线是背景着色的空格，宽度恒为 1，
+// 不会像 │/┃ 那样被某些终端当双宽。
+func (m *Model) composerRow(body string, width int) string {
+	s := m.styler
+	inner := width - 2
+	if inner < 1 {
+		inner = 1
+	}
+	if displayWidth(body) > inner {
+		body = truncateDisplay(body, inner)
+	}
+	return s.gutter(bgSurfaceAlt) + padDisplay(body, inner) + s.gutter(bgSurfaceAlt)
+}
+
+func (m *Model) composerRowWithRight(left, right string, width int) string {
+	inner := width - 2
+	if inner < 1 {
+		inner = 1
+	}
+	gap := inner - displayWidth(left) - displayWidth(right)
+	if gap < 1 {
+		gap = 1
+		right = ""
+	}
+	body := left + strings.Repeat(" ", gap) + right
+	return m.composerRow(body, width)
+}
+
+// statusLine 是整帧最底一行：左「我在哪」，右「这个会话花了多少」。
+//
+// 刻意做薄：状态、动作、模型都在 composer 框内，这一行只回答定位与开销。
+func (m *Model) statusLine(width int) string {
+	s := m.styler
+	// 连接状态必须留在这里：断线时输入框还亮着，只有这一个信号告诉用户
+	// 发出去的东西还没人接。
+	conn := s.paint(styleErr, "●") + " " + s.paint(styleMuted, "未连接")
+	if m.conn != nil {
+		conn = s.paint(styleOK, "●") + " " + s.paint(styleMuted, "已连接")
+	}
+	left := conn
+	if dir := m.abbrevWorkspace(); dir != "" {
+		left += s.paint(styleFaint, " · ") + s.paint(styleMuted, dir)
+	}
+	var right []string
+	if m.contextTokens > 0 {
+		label := humanTokens(m.contextTokens)
+		if m.contextBudget > 0 {
+			label += fmt.Sprintf(" (%d%%)", m.contextTokens*100/m.contextBudget)
+		}
+		right = append(right, label)
+	}
+	if m.tokens > 0 {
+		right = append(right, humanTokens(m.tokens)+" tok")
+	}
+	right = append(right, "ctrl+p 命令")
+	rightLine := strings.Join(right, s.paint(styleFaint, " · "))
+	if displayWidth(left)+displayWidth(rightLine)+2 > width {
+		rightLine = ""
+	}
+	gap := width - displayWidth(left) - displayWidth(rightLine)
+	if gap < 1 {
+		gap = 1
+	}
+	line := left + strings.Repeat(" ", gap) + rightLine
+	if displayWidth(line) > width {
+		line = truncateDisplay(line, width)
+	}
+	return line
+}
+
+// tabLine 是顶部唯一一行：单会话画标题，多会话画标签。
+func (m *Model) tabLine(width int) string {
+	strip := m.renderTabStrip(width)
+	if strip == "" {
+		return ""
+	}
+	line := padDisplay(truncateDisplay(strip, width), width)
+	return m.styler.band(line, bgSurfaceAlt, width)
+}
+
+// contentRows 把对话摊成视觉行，并记录每行的可复制信息。
+//
+// width 是左栏宽度：两栏布局下不再是整屏宽度，折行必须以左栏为准。
+func (m *Model) buildContentRows(width int) ([]string, []viewLine) {
+	rows := make([]string, 0, len(m.dialog)+1)
+	meta := make([]viewLine, 0, len(m.dialog)+1)
+	group := 0
 	present := make(map[string]bool, len(m.toolGroups))
 	for _, raw := range m.dialog {
 		if gid, mark, _ := splitToolMark(raw); mark == 2 {
 			present[gid] = true
 		}
 	}
-	prevKind := ""
-	prevBlank := true // 开头不补空行
+	appendRow := func(styled, plain string, prompt bool) {
+		for _, seg := range strings.Split(styled, "\n") {
+			for _, row := range wrapStyled(seg, width) {
+				lead := contentIndent
+				text := row
+				out := lead + row
+				if prompt {
+					// 用户消息整块铺底色：靠"面"区分角色，不靠前缀字符。
+					out = m.styler.band(lead+row, bgSurface, width)
+				}
+				rows = append(rows, out)
+				meta = append(meta, viewLine{
+					text:       strings.TrimSuffix(text, "▏"),
+					group:      group,
+					abs:        len(meta),
+					selectable: true,
+					lead:       lead,
+					off:        contentPadding,
+				})
+				group++
+			}
+		}
+		_ = plain
+	}
 	for _, raw := range m.dialog {
-		// 工具分组的成员行与汇总行带私有前缀：收起时成员行整段不渲染，
-		// 汇总行渲染成它去掉前缀的文字。
 		gid, mark, line := splitToolMark(raw)
 		if mark != 0 && !m.groupLineVisible(gid, mark, present) {
 			continue
 		}
-		// 一条历史里可能夹着换行（工具输出、面板摘要）。先拆开，否则下面
-		// 按「条目数」算高度会低估实际占用的行数，底部区就被推出屏幕。
 		kind := blockKind(line)
-		// 块前留一行空白：没有间隔时斑马底色会连成一片，读起来仍像一个整块。
-		// 已经空过就不再补，避免连续空行把内容推向屏幕外。
-		if kind != "" && kind != "meta" && kind != prevKind && len(content) > 0 && !prevBlank {
-			curShade = false
-			appendContent(m.styler.stylizeLine(""))
+		if kind == "prompt" {
+			// 用户消息靠底色成块，不再需要 "› " 前缀；留着等于用字符猜角色。
+			line = strings.TrimPrefix(line, "› ")
 		}
-		switch kind {
-		case "meta":
-			curShade = false
-		case "":
-		default:
-			if kind != prevKind {
-				curShade = !curShade
-				prevKind = kind
-			}
-		}
-		appendContent(m.styler.stylizeLine(line))
-		prevBlank = strings.TrimSpace(line) == ""
+		appendRow(m.styler.stylizeLine(line), line, kind == "prompt")
 	}
-	// 思考与流式文本不上底色：它们在动，整块底色只会闪。
-	curShade = false
-	// 思考内容：默认限高窗口，ctrl+t 在「窗口 / 全文 / 折叠」之间循环。
-	m.appendThought(appendContent)
+	m.appendThought(func(styled string) { appendRow(styled, "", false) })
 	if m.stream != "" {
-		// 流式文本里带换行是常态：按行拆开，首行带角色前缀，续行缩进两格。
-		// 只有这样，光标（▏）才会落在真正最后一行的末尾。
 		parts := strings.Split(m.stream, "\n")
 		for i, part := range parts {
 			var line string
@@ -1941,264 +2335,53 @@ func (m *Model) View() tea.View {
 			if i == len(parts)-1 && m.cancelable() {
 				line += m.styler.paint(styleAccent, "▏")
 			}
-			appendContent(line)
+			appendRow(line, part, false)
 		}
 	}
-
-	// 键盘选择的坐标空间是完整内容行：视口裁剪只影响渲染，不影响选区。
-	m.contentRows = append([]viewLine(nil), contentMeta...)
-	m.contentHeight = len(contentMeta)
-
-	// 二、模态区：审批 / 各面板 / ? 帮助。它们占住输入位置，
-	// 因为此刻按键语义已经不属于「输入文本」。
-	modal := true
-	var modalText string
-	switch {
-	case m.approval != nil && !m.approval.collapsed:
-		modalText = m.renderApprovalPanel()
-	case m.queuePanel != nil:
-		modalText = m.renderQueuePanel()
-	case m.modelPanel != nil:
-		modalText = m.renderModelPanel()
-	case m.skillPanel != nil:
-		modalText = m.renderSkillPanel()
-	case m.mcpPanel != nil:
-		modalText = m.renderMCPPanel()
-	case m.allowancePanel != nil:
-		modalText = m.renderAllowancePanel()
-	case m.procsPanel != nil:
-		modalText = m.renderProcsPanel()
-	case m.statusPanel != nil:
-		modalText = m.renderStatusPanel()
-	case m.sessionsPanel != nil:
-		modalText = m.renderSessionsPanel()
-	case m.help:
-		modalText = m.renderHelpPanel()
-	default:
-		modal = false
-	}
-	var modalLines []string
-	if modalText != "" {
-		modalLines = strings.Split(strings.TrimRight(modalText, "\n"), "\n")
-	}
-	// 所有行都先折成视觉行：面板底栏、输入行也可能比屏幕宽，终端一折行，
-	// 整帧就比终端高一行，alt screen 会因此产生滚动backlog——用户往上滚
-	// 就会看到旧帧。折行后再统一按视觉行数排版。
-	wrapAll := func(lines []string) []string {
-		out := make([]string, 0, len(lines))
-		for _, line := range lines {
-			// 一条内容里可能还夹着换行——最典型的是流式输出：模型一个 delta
-			// 里带 \n 很常见，拼进 m.stream 之后就是一行里藏着断行。不先拆开，
-			// 终端会按真实换行渲染出更多行，帧高就比预期多一些，底部区被顶走。
-			for _, seg := range strings.Split(line, "\n") {
-				out = append(out, wrapStyled(seg, width)...)
-			}
-		}
-		return out
-	}
-
-	// 三、底部固定区：分隔线 + 输入行 + 状态栏。
-	//
-	// 输入行紧贴状态栏（编辑器与 IM 客户端的惯例）：最后一行永远是状态，
-	// 输入就在它上面一行，中间不再夹分隔线。键位提示并进状态栏右侧，
-	// 面板打开时由面板自己的底栏负责，不重复占一行。
-	// 底部区固定三行：分隔线、输入行、状态栏。输入行即使没有会话或面板
-	// 打开时也照样占位（换成灰色说明），这样底部高度不随状态变化，内容区
-	// 的可见行数也就稳定。
-	// 标签行在顶部：它回答「这个窗口里开着哪几条会话」，属于导航而不是
-	// 底部状态。放顶部还有个实际好处——内容区滚动时标签不动，始终可见。
-	top := make([]string, 0, 2)
-	if strip := m.renderTabStrip(width); strip != "" {
-		top = append(top, strip)
-		// 头部再补一条横线：只有底部一条线时整屏看不出边界，像一坨悬浮文本。
-		// 上下两条线把「头部 / 内容 / 输入 + 状态」三段分开。
-		top = append(top, m.styler.paint(styleMuted, strings.Repeat("-", width)))
-		// 横线与正文之间空一行：贴着线读起来局促。
-		// 空字符串经 wrapAll 会被当成零行丢弃，所以留白用一格空格。
-		top = append(top, " ")
-	}
-	dock := make([]string, 0, dockRows+1)
-	// 正文与底部横线之间空一行，与头部对称。
-	dock = append(dock, " ")
-	dock = append(dock, m.styler.paint(styleMuted, strings.Repeat("-", width)))
-	dock = append(dock, m.renderInputRow(width, modal))
-	dock = append(dock, strings.Split(strings.TrimRight(m.renderStatusBar(width, !modal), "\n"), "\n")...)
-	dock = wrapAll(dock)
-	top = wrapAll(top)
-	modalLines = wrapAll(modalLines)
-	// 斜杠命令补全贴在输入行上方：它是底部浮层而不是模态面板——输入行
-	// 仍可继续打字。面板打开时 modal=true，此时不展示，避免两层浮层叠在一起。
-	if !modal {
-		if lines := m.renderCompletion(width); len(lines) > 0 {
-			modalLines = wrapAll(lines)
-		}
-	}
-
-	// 四、全屏时按终端高度裁剪内容区：状态栏与输入必须真的贴底，
-	// 而不是被一堆历史行推到屏幕外。内联模式不裁——那正是它保留
-	// scrollback 的意义。
-	if m.fullscreen {
-		// 模态区前面会补一个空行，算预算时要一起扣掉，否则底部会整体上移一行。
-		extra := 0
-		if len(modalLines) > 0 {
-			extra = 1
-		}
-		avail := height - len(top) - len(dock) - len(modalLines) - extra
-		if avail < 1 {
-			avail = 1
-		}
-		m.contentHeight = avail
-		// 终端会按显示宽度折行：一行 200 字在实际屏幕上是两三行。只按条目数
-		// 裁剪会低估高度，底部区就被挤出屏幕——内容在上面已经摊成视觉行，
-		// 这里只按视觉行开窗。
-		rows := content
-		meta := contentMeta
-		maxScroll := len(rows) - avail
-		if maxScroll < 0 {
-			maxScroll = 0
-		}
-		if m.scroll > maxScroll {
-			m.scroll = maxScroll
-		}
-		end := len(rows) - m.scroll
-		start := end - avail
-		if start < 0 {
-			start = 0
-		}
-		rows = rows[start:end]
-		meta = meta[start:end]
-		if start > 0 {
-			rows[0] = m.styler.paint(styleMuted, fmt.Sprintf("… 上方还有 %d 行（pgup/pgdn 翻）", start))
-			// 提示行不是正文，不能被框选。
-			meta[0] = viewLine{group: -1, abs: -1}
-		}
-		for len(rows) < avail {
-			rows = append(rows, "")
-			meta = append(meta, viewLine{group: -1, abs: -1})
-		}
-		content = rows
-		contentMeta = meta
-	}
-
-	// 最终组装。极端窄屏或超长输入会让底部区自己就超过一屏：这时只能
-	// 从顶部裁，保证状态栏永远在最后一行——它被挤掉就等于失去了唯一的
-	// 状态读数。
-	out := make([]string, 0, len(top)+len(content)+len(modalLines)+len(dock)+1)
-	// meta 与 out 逐行对应，只为了鼠标框选：非内容行一律不可选。
-	meta := make([]viewLine, 0, cap(out))
-	appendFixed := func(n int) {
-		for i := 0; i < n; i++ {
-			meta = append(meta, viewLine{group: -1, abs: -1})
-		}
-	}
-	out = append(out, top...)
-	appendFixed(len(top))
-	out = append(out, content...)
-	meta = append(meta, contentMeta...)
-	if len(modalLines) > 0 {
-		out = append(out, "")
-		appendFixed(1)
-		out = append(out, modalLines...)
-		appendFixed(len(modalLines))
-	}
-	out = append(out, dock...)
-	appendFixed(len(dock))
-	if m.fullscreen && height > 0 && len(out) > height {
-		// 从顶部裁时先裁内容，别先裁标签行：它是导航，被裁掉就不知道
-		// 还有哪些会话开着。只有连标签都放不下（极小终端）才继续丢。
-		rest := len(out) - len(top)
-		keep := height - len(top)
-		if keep < 1 {
-			keep = 1
-		}
-		if keep > rest {
-			keep = rest
-		}
-		out = append(append([]string{}, top...), out[len(out)-keep:]...)
-		meta = append(append([]viewLine{}, meta[:len(top)]...), meta[len(meta)-keep:]...)
-		if len(out) > height {
-			out = out[len(out)-height:]
-			meta = meta[len(meta)-height:]
-		}
-	}
-
-	// 框选高亮：选区期间内容行改按纯文本渲染，反显才不会被原有配色淹没。
-	// 鼠标用屏幕行号、键盘用内容行号（meta[i].abs），两者只是坐标系不同。
-	if m.selectMode || m.sel.active {
-		for i := range out {
-			if !meta[i].selectable {
-				continue
-			}
-			key := i
-			if m.sel.absolute {
-				key = meta[i].abs
-			}
-			from, to, on := m.sel.span(key, displayWidth(meta[i].text))
-			if on {
-				out[i] = highlightCells(meta[i].text, from, to, m.styler.enabled)
-			} else {
-				out[i] = meta[i].text
-			}
-			// 键盘模式还没起选时，用反显一格标出光标。
-			if m.selectMode && !m.sel.active && meta[i].abs == m.keyCursor.row {
-				out[i] = highlightCells(meta[i].text, m.keyCursor.col, m.keyCursor.col, m.styler.enabled)
-			}
-		}
-	}
-	// 记下来给下一帧的鼠标事件用：屏幕坐标 → 文字的映射只在这一帧有效。
-	m.viewRows = meta
-
-	// 全屏模式下末尾不能再跟一个换行：渲染器按整个屏幕画帧，多出的空行
-	// 会让帧高变成 height+1，终端于是滚动一行，最后一行（状态栏）与它上面
-	// 的输入框会在滚动的那一瞬间被顶出屏幕——表现为「闪一下不见了」。
-	text := strings.Join(out, "\n")
-	if !m.fullscreen {
-		text += "\n"
-	}
-
-	view := tea.NewView(text)
-	view.AltScreen = m.fullscreen
-	if m.mouse && m.fullscreen {
-		view.MouseMode = tea.MouseModeCellMotion
-	}
-	return view
+	return rows, meta
 }
 
-// renderStatusBar 是底部状态栏：左边是「在哪、在干什么」，右边是「用的是什么模型、花了多少 token」。
+// windowContent 在全屏模式下按视口开窗，并保证恰好 avail 行。
 //
-// 放底部是终端应用的惯例（vim、tmux、htop）：视线从内容往下扫就能确认状态，
-// 顶部第一行留给内容本身。
-// dockRows 是底部固定区的高度：分隔线 + 输入行 + 状态栏。
-const dockRows = 3
-
-// renderInputRow 永远返回一行的输入行。没有会话、或面板打开时用灰色说明
-// 占位，保证底部区高度恒定——布局不随输出或状态跳变。
-func (m *Model) renderInputRow(width int, modal bool) string {
-	s := m.styler
-	prefix := s.paint(styleAccent, "› ")
-	room := width - displayWidth("› ") - 1
-	if room < 4 {
-		room = 4
+// 按视觉行（而不是对话条目）开窗：一条历史里可能夹着换行，一条长行也可能
+// 被折成三行，按条目算高度会低估，底部区就被推出屏幕。
+func (m *Model) windowContent(rows []string, meta []viewLine, avail int) ([]string, []viewLine) {
+	if !m.fullscreen {
+		return rows, meta
 	}
-	var text string
-	switch {
-	case modal:
-		return s.paint(styleMuted, "› ") + s.paint(styleMuted, "面板打开中，esc 返回")
-	case m.sessionID == "":
-		return s.paint(styleMuted, "› ") + s.paint(styleMuted, "等待会话…")
-	default:
-		text = m.input
+	if avail < 1 {
+		avail = 1
 	}
-	if displayWidth(text) > room {
-		text = "…" + tailDisplay(text, room-1)
+	// 选择模式的翻页粒度与窗口大小都以视口为准，不是整段内容长度。
+	m.contentHeight = avail
+	maxScroll := len(rows) - avail
+	if maxScroll < 0 {
+		maxScroll = 0
 	}
-	line := prefix + text + s.paint(styleAccent, "▏")
-	if displayWidth(line) > width {
-		line = truncateDisplay(line, width)
+	if m.scroll > maxScroll {
+		m.scroll = maxScroll
 	}
-	return line
+	end := len(rows) - m.scroll
+	start := end - avail
+	if start < 0 {
+		start = 0
+	}
+	rows = append([]string(nil), rows[start:end]...)
+	meta = append([]viewLine(nil), meta[start:end]...)
+	if start > 0 {
+		rows[0] = m.styler.paint(styleMuted, fmt.Sprintf("… 上方还有 %d 行（pgup/pgdn 翻）", start))
+		meta[0] = viewLine{group: -1, abs: -1}
+	}
+	for len(rows) < avail {
+		rows = append(rows, "")
+		meta = append(meta, viewLine{group: -1, abs: -1})
+	}
+	return rows, meta
 }
 
+// Deprecated: 两栏布局之后状态信息分散到 composer 底行与右栏，生产路径不再
+// 调用它。保留是因为几条针对旧布局的测试仍以它为断言目标，等 P1 把那些断言
+// 迁到 renderStatusLine 之后删除。
 func (m *Model) renderStatusBar(width int, withHints bool) string {
 	s := m.styler
 	// 左侧每项带一个“可丢弃”等级：放不下时先丢等级高的，而不是把模型名
@@ -2455,7 +2638,9 @@ func (m *Model) renderHelpPanel() string {
 	}
 	// 面板本身不滚动：行数超过视口就从尾部截断并注明还剩几项，
 	// 否则全屏裁剪会把标题和顶部几行键位吃掉（比缺几行更难读）。
-	budget := m.height - dockRows - 1
+	l := newLayout(m.width, m.height, composerInputMin, 0)
+	// 面板替换内容区：标题、分隔线、底栏各占一行，其余都留给键位表。
+	budget := l.Height - l.Rail - l.Composer - l.Status - 3
 	if budget < 8 {
 		budget = 8
 	}
@@ -2501,6 +2686,7 @@ func (m *Model) helpRows() [][2]string {
 		{"ctrl+q", "队列面板"},
 		{"ctrl+n / ctrl+p / ctrl+w", "会话标签：切换 / 关闭（至少保留一个）"},
 		{"ctrl+r", "重连"},
+		{"ctrl+o", "展开/收起最近一组工具活动（也可点汇总行）"},
 		{"ctrl+t", "展开/折叠模型的思考内容"},
 		{"ctrl+f", "切换全屏 / 内联（默认全屏，状态栏钉底）"},
 		{"pgup/pgdn", "全屏下翻页"},

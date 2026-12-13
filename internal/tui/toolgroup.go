@@ -40,21 +40,39 @@ type toolGroup struct {
 	expanded bool
 }
 
-// summary 是汇总行的文字。次数为 1 时不给「展开」提示：那时显示的就是
-// 调用行本身（见 visibleGroupLines），没有可展开的东西。
+// summary 是汇总行的文字。
+//
+// 按「人怎么理解工作」分类计数（命令 / 编辑 / 读取），而不是按工具名堆叠：
+// 模型换了工具（grep 换 rg）时，这一行不该跟着变样。
 func (g *toolGroup) summary() string {
-	parts := make([]string, 0, len(g.order))
+	var commands, edits, reads, others int
 	for _, name := range g.order {
-		if n := g.names[name]; n > 1 {
-			parts = append(parts, fmt.Sprintf("%s×%d", name, n))
-		} else {
-			parts = append(parts, name)
+		n := g.names[name]
+		switch name {
+		case "run_command", "check_command", "stop_command":
+			commands += n
+		case "write_file", "edit_file", "remember":
+			edits += n
+		case "read_file", "grep", "glob", "git_status", "git_diff", "git_log", "read_output":
+			reads += n
+		default:
+			others += n
 		}
 	}
-	line := fmt.Sprintf("⚙ %d 次调用", g.calls)
-	if len(parts) > 0 {
-		line += " · " + strings.Join(parts, " ")
+	parts := make([]string, 0, 5)
+	if commands > 0 {
+		parts = append(parts, fmt.Sprintf("%d 次命令", commands))
 	}
+	if edits > 0 {
+		parts = append(parts, fmt.Sprintf("%d 次编辑", edits))
+	}
+	if reads > 0 {
+		parts = append(parts, fmt.Sprintf("%d 次读取", reads))
+	}
+	if others > 0 {
+		parts = append(parts, fmt.Sprintf("%d 次调用", others))
+	}
+	line := "+ " + strings.Join(parts, " · ")
 	if g.elapsedMS > 0 {
 		line += " · " + toolGroupElapsed(g.elapsedMS)
 	}
@@ -69,9 +87,9 @@ func (g *toolGroup) summary() string {
 	}
 	if g.calls > 1 {
 		if g.expanded {
-			line += " · 点击收起"
+			line += " · ctrl+o 收起"
 		} else {
-			line += " · 点击展开"
+			line += " · ctrl+o 展开"
 		}
 	}
 	return line
@@ -214,6 +232,22 @@ func (m *Model) refreshToolGroup(g *toolGroup) {
 			return
 		}
 	}
+}
+
+// toggleLastToolGroup 是键盘入口：ctrl+o 展开/收起最近一组工具活动。
+//
+// 鼠标点汇总行只有"知道去点哪儿"的人才会用；键盘要有一条可发现的路。
+func (m *Model) toggleLastToolGroup() bool {
+	for i := len(m.toolGroupList) - 1; i >= 0; i-- {
+		g := m.toolGroupList[i]
+		if g.calls < 2 {
+			continue
+		}
+		g.expanded = !g.expanded
+		m.refreshToolGroup(g)
+		return true
+	}
+	return false
 }
 
 // toggleToolGroupAt 在点中汇总行时展开/收起分组。返回 false 表示这一行

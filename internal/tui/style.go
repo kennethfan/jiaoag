@@ -24,6 +24,7 @@ const (
 	styleWarn
 	styleErr
 	styleMuted
+	styleFaint
 	styleAdd
 	styleDel
 )
@@ -37,15 +38,28 @@ var sgr = map[style]string{
 	styleWarn:   "\x1b[33m",
 	styleErr:    "\x1b[31m",
 	styleMuted:  "\x1b[90m",
+	styleFaint:  "\x1b[2m",
 	styleAdd:    "\x1b[32m",
 	styleDel:    "\x1b[31m",
 }
 
 const sgrReset = "\x1b[0m"
 
+// 背景档位。层级靠底色而不是横线：canvas 不画底（跟随终端主题），surface 给
+// 用户消息块与代码块，surfaceAlt 给行内代码与选中行。256 色以下的终端不画底
+// ——16 色底会盖掉前景对比，宁可退回纯文本。
+const (
+	bgSurface    = "\x1b[48;5;234m"
+	bgSurfaceAlt = "\x1b[48;5;236m"
+)
+
 // styler 决定是否真的产生转义序列。关闭时所有 paint 都是恒等变换，
 // 布局与文本内容完全不变——这是 NO_COLOR 能安全降级的前提。
-type styler struct{ enabled bool }
+type styler struct {
+	enabled bool
+	// canBG 表示终端支持 256 色，可以安全地画底色块。
+	canBG bool
+}
 
 // newStyler 读取 NO_COLOR 与 TERM。按 no-color.org 的约定，只要变量存在
 // （哪怕为空串以外的任何值）就关闭颜色；TERM=dumb 同样关闭。
@@ -56,7 +70,11 @@ func newStyler() styler {
 	if os.Getenv("TERM") == "dumb" {
 		return styler{}
 	}
-	return styler{enabled: true}
+	term := os.Getenv("TERM")
+	return styler{
+		enabled: true,
+		canBG:   strings.Contains(term, "256color") || os.Getenv("COLORTERM") != "",
+	}
 }
 
 func (s styler) paint(kind style, text string) string {
@@ -95,6 +113,72 @@ func (s styler) shade(line string, on bool, width int) string {
 	return zebraBG + inner + strings.Repeat(" ", pad) + "\x1b[0m"
 }
 
+// band 给一行铺底色并补满宽度。底色必须铺满整行：只铺文字那一段会在右侧
+// 留下锯齿块，比没有更难看。
+func (s styler) band(line, bg string, width int) string {
+	if !s.enabled || !s.canBG || bg == "" {
+		return line
+	}
+	// 行内前景色的 reset 会把底色一起清掉，所以每个 reset 后面都要重新挂上。
+	inner := strings.ReplaceAll(line, sgrReset, sgrReset+bg)
+	pad := width - displayWidth(line)
+	if pad < 0 {
+		pad = 0
+	}
+	return bg + inner + strings.Repeat(" ", pad) + sgrReset
+}
+
+// gutter 返回一条"背景着色的空格"。
+//
+// 竖线刻意不用 │/┃ 这类 box-drawing 字符：它们在部分终端是 ambiguous width，
+// 会被当双宽从而多折一行，整帧高度对不上。空格宽度恒为 1 列，任何终端一样。
+func (s styler) gutter(bg string) string {
+	if !s.enabled || !s.canBG || bg == "" {
+		return " "
+	}
+	return bg + " " + sgrReset
+}
+
+// inlineMarkdown 渲染行内的 **粗体** 与 `代码`。
+//
+// 只做这两样：模型回答里最常见、且去掉标记就能显著改善可读性。标题、列表、
+// 代码块属于块级结构，要等对话改成结构化块之后再做。
+func (s styler) inlineMarkdown(text string) string {
+	if !s.enabled || text == "" {
+		return text
+	}
+	var b strings.Builder
+	rest := text
+	for rest != "" {
+		i := strings.Index(rest, "**")
+		j := strings.Index(rest, "`")
+		switch {
+		case i >= 0 && (j < 0 || i < j):
+			end := strings.Index(rest[i+2:], "**")
+			if end < 0 {
+				b.WriteString(rest)
+				return b.String()
+			}
+			b.WriteString(s.paint(stylePlain, rest[:i]))
+			b.WriteString(s.paint(styleStrong, rest[i+2:i+2+end]))
+			rest = rest[i+2+end+2:]
+		case j >= 0:
+			end := strings.Index(rest[j+1:], "`")
+			if end < 0 {
+				b.WriteString(rest)
+				return b.String()
+			}
+			b.WriteString(s.paint(stylePlain, rest[:j]))
+			b.WriteString(s.paint(styleMuted, rest[j+1:j+1+end]))
+			rest = rest[j+1+end+1:]
+		default:
+			b.WriteString(rest)
+			return b.String()
+		}
+	}
+	return b.String()
+}
+
 func (s styler) stylizeLine(line string) string {
 	if !s.enabled || line == "" {
 		return line
@@ -108,9 +192,10 @@ func (s styler) stylizeLine(line string) string {
 	case strings.HasPrefix(trimmed, "› "):
 		return indent + s.paint(styleAccent, "› ") + s.paint(styleStrong, trimmed[2:])
 	case strings.HasPrefix(trimmed, "jiaoag: "):
-		// 角色标签用强调色、正文加粗：一眼能分出「谁在说」。
+		// 角色标签与正文分开：正文里的 **粗体** / `代码` 按 markdown 子集渲染，
+		// 否则模型写出来的星号与反引号会原样留在屏幕上。
 		return indent + s.paint(styleAccent, "jiaoag") + s.paint(styleMuted, ": ") +
-			s.paint(styleStrong, trimmed[len("jiaoag: "):])
+			s.inlineMarkdown(trimmed[len("jiaoag: "):])
 	case strings.HasPrefix(trimmed, "你 "):
 		return indent + s.paint(styleAccent, "你 ") + trimmed[len("你 "):]
 	case strings.HasPrefix(trimmed, "⚙ "):

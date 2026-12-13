@@ -33,11 +33,8 @@ func TestToolCallsCollapseIntoOneSummary(t *testing.T) {
 	m = twoToolCalls(t, m)
 
 	view := stripANSI(m.View().Content)
-	if !strings.Contains(view, "⚙ 2 次调用") {
+	if !strings.Contains(view, "+ 2 次读取") {
 		t.Fatalf("缺少汇总行：\n%s", view)
-	}
-	if !strings.Contains(view, "read_file×2") {
-		t.Fatalf("汇总行没有计数：\n%s", view)
 	}
 	if !strings.Contains(view, "1.0s") {
 		t.Fatalf("汇总行没有累计耗时：\n%s", view)
@@ -45,7 +42,7 @@ func TestToolCallsCollapseIntoOneSummary(t *testing.T) {
 	if strings.Contains(view, "a.go") || strings.Contains(view, "b.go") {
 		t.Fatalf("收起时成员行不该出现：\n%s", view)
 	}
-	if !strings.Contains(view, "点击展开") {
+	if !strings.Contains(view, "ctrl+o 展开") {
 		t.Fatalf("收起状态应提示可展开：\n%s", view)
 	}
 }
@@ -57,7 +54,7 @@ func TestSingleToolCallStaysVisible(t *testing.T) {
 	m = feed(t, m, string(domain.EventAssistantMessage), toolCallPayload("call_one", "read_file", "a.go"))
 
 	view := stripANSI(m.View().Content)
-	if strings.Contains(view, "1 次调用") {
+	if strings.Contains(view, "+ 1 次读取") {
 		t.Fatalf("单次调用不该出汇总行：\n%s", view)
 	}
 	if !strings.Contains(view, "⚙ read_file a.go") {
@@ -82,7 +79,7 @@ func TestToolGroupExpandsAndCollapses(t *testing.T) {
 	if !strings.Contains(view, "a.go") || !strings.Contains(view, "b.go") {
 		t.Fatalf("展开后应看到成员行：\n%s", view)
 	}
-	if !strings.Contains(view, "点击收起") {
+	if !strings.Contains(view, "ctrl+o 收起") {
 		t.Fatalf("展开状态应提示可收起：\n%s", view)
 	}
 

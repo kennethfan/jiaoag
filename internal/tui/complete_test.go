@@ -121,8 +121,8 @@ func TestCompletionKeepsFrameHeight(t *testing.T) {
 	if !strings.Contains(lines[len(lines)-1], "已连接") && !strings.Contains(lines[len(lines)-1], "未连接") {
 		t.Fatalf("最后一行应是状态栏：%q", lines[len(lines)-1])
 	}
-	if !strings.Contains(lines[len(lines)-2], "› ") {
-		t.Fatalf("倒数第二行应是输入行：%q", lines[len(lines)-2])
+	if !strings.Contains(lines[len(lines)-3], "▏") {
+		t.Fatalf("输入行应在框内底行之上：%q", lines[len(lines)-3])
 	}
 	joined := strings.Join(lines, "\n")
 	if !strings.Contains(joined, "/models") {

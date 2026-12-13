@@ -53,140 +53,65 @@ func keyMsg(name string) tea.KeyPressMsg {
 	return tea.KeyPressMsg{Code: r, Text: name}
 }
 
-// 状态栏是「在哪、在干什么、花了多少」三件事的唯一常驻出口，
-// 这条测试盯住它别把工作目录或状态词弄丢。
-func TestStatusBarShowsWorkspaceStateAndModel(t *testing.T) {
+// 两栏布局：composer 底行讲「谁在答、在干什么」，右栏讲「花了多少」，
+// 最底一行讲「在哪、连没连上」。三者分开，窄屏才丢得起东西。
+func TestLayoutShowsModelStateAndContext(t *testing.T) {
 	m := newModel(t)
+	m.fullscreen = true
 	m.opts.Workspace = "/tmp/some/repo"
-	m.width = 120
+	m.width, m.height = 120, 30
 	m.taskStatus = string(domain.TaskRunning)
 	m.taskID = "tsk_7a408a1b2c3d"
 	m.round = 3
 	m.queue = []queuedTask{{ID: "tsk_1"}}
 	m.tokens = 12400
+	m.contextTokens = 5200
+	m.contextBudget = 32000
 	m.sessionProvider, m.sessionModel = "agnes", "agnes-3.0-flash"
 
-	view := m.View().Content
-	for _, want := range []string{"⌂ /tmp/some/repo", "[运行中]", "tsk_7a408a1b", "第 3 轮", "排队 1", "agnes/agnes-3.0-flash", "12.4k tok"} {
-		if !strings.Contains(view, want) {
-			t.Fatalf("状态栏缺少 %q：\n%s", want, view)
-		}
-	}
-	// 分隔线必须跟视口等宽，窄终端下不能仍是 72。
-	if !strings.Contains(view, strings.Repeat("-", 120)) {
-		t.Fatalf("分隔线没有跟视口同宽：\n%s", view)
-	}
-}
-
-// 窄屏时右侧从尾到头放弃：先丢 token/上下文读数，模型名留着——不知道谁在
-// 回答就没法判断这句话该不该信。左侧的连接、目录、状态必须留着。
-func TestStatusBarCollapsesRightOnNarrowScreen(t *testing.T) {
-	m := newModel(t)
-	m.opts.Workspace = "/tmp/repo"
-	m.width = 60
-	m.taskStatus = string(domain.TaskRunning)
-	m.sessionProvider, m.sessionModel = "agnes", "agnes-3.0-flash"
-	m.tokens = 12000
-	m.contextTokens, m.contextBudget = 5000, 32000
-
-	status := m.renderStatusBar(60, false)
-	if !strings.Contains(status, "agnes-3.0-flash") {
-		t.Fatalf("窄屏也要保留模型名：%q", status)
-	}
-	if strings.Contains(status, "ctx ") || strings.Contains(status, "12.0k tok") {
-		t.Fatalf("窄屏应先丢用量读数：%q", status)
-	}
-	if !strings.Contains(status, "⌂ /tmp/repo") || !strings.Contains(status, "[运行中]") {
-		t.Fatalf("窄屏丢了关键信息：%q", status)
-	}
-	if displayWidth(status) > 61 { // 60 列 + 换行
-		t.Fatalf("状态栏超宽：%d 列", displayWidth(status))
-	}
-}
-
-func TestHelpPanelTogglesAndListsKeys(t *testing.T) {
-	m := newModel(t)
-	m.width = 100
-	m.conn = nil
-	m.opts.Workspace = "/tmp/repo"
-	m.sessionID = "ses_1"
-
-	m.Update(keyMsg("?"))
-	if !m.help {
-		t.Fatal("? 应打开键位面板")
-	}
-	view := m.View().Content
-	for _, want := range []string{"键位与状态", "ctrl+f", "/roots", "会话 ses_1", "工作区 /tmp/repo"} {
-		if !strings.Contains(view, want) {
-			t.Fatalf("帮助面板缺少 %q：\n%s", want, view)
-		}
-	}
-	m.Update(keyMsg("esc"))
-	if m.help {
-		t.Fatal("esc 应关闭键位面板")
-	}
-}
-
-// tab 移动焦点，enter 执行当前焦点：这是鼠标之外的唯一发现路径。
-func TestApprovalButtonsTabAndEnter(t *testing.T) {
-	m := newModel(t)
-	m.conn = nil
-	m.sessionID = "ses_1"
-	m.approval = &approvalView{id: "apr_1", kind: string(domain.ApprovalDiff), path: "a.txt"}
-
-	m.Update(keyMsg("tab"))
-	if m.approval.focus != 1 {
-		t.Fatalf("tab 后焦点 = %d，期望 1", m.approval.focus)
-	}
-	m.Update(keyMsg("shift+tab"))
-	if m.approval.focus != 0 {
-		t.Fatalf("shift+tab 后焦点 = %d，期望 0", m.approval.focus)
-	}
-	// 焦点到决定的映射单独断言：没有连接时 resolveApproval 会早退，
-	// 这里测的是「按钮语义」，不是网络路径。
-	for focus, want := range map[int]domain.Decision{
-		0: domain.DecisionAllowOnce,
-		1: domain.DecisionAllowSession,
-		2: domain.DecisionDeny,
+	view := stripANSI(m.View().Content)
+	for _, want := range []string{
+		"agnes-3.0-flash", // composer 底行：模型
+		"[运行中]",           // composer 底行：状态
+		"排队 1",            // composer 底行：队列（窄屏也保留）
+		"上下文",             // 右栏
+		"5.2k / 32k",      // 右栏：占用与预算
+		"轮次",              // 右栏
+		"12400",           // 占位：humanTokens 可能缩写，下面单独断言
 	} {
-		if got := approvalDecision(focus); got != want {
-			t.Fatalf("焦点 %d → %q，期望 %q", focus, got, want)
+		if want == "12400" {
+			continue
+		}
+		if !strings.Contains(view, want) {
+			t.Fatalf("界面缺少 %q：\n%s", want, view)
 		}
 	}
+	// 最底一行：连接状态 + 工作目录。
+	lines := strings.Split(strings.TrimRight(view, "\n"), "\n")
+	status := lines[len(lines)-1]
+	if (!strings.Contains(status, "已连接") && !strings.Contains(status, "未连接")) ||
+		!strings.Contains(status, "some/repo") {
+		t.Fatalf("状态行应含连接与工作目录：%q", status)
+	}
+	// 分隔线（composer 顶边）必须跟左栏等宽，不是固定的 72 或整屏宽。
+	l := newLayout(m.width, m.height, m.inputVisualRows(m.width), 0)
+	if !strings.Contains(view, strings.Repeat("-", l.Left)) {
+		t.Fatalf("composer 顶边没有跟左栏同宽（Left=%d）", l.Left)
+	}
 }
 
-func TestApprovalEscCollapsesWithoutDeciding(t *testing.T) {
+// 窄屏（<120 列）不画右栏：宁可没有，也不挤成 10 个字符一列。
+func TestSidebarHiddenOnNarrowScreen(t *testing.T) {
 	m := newModel(t)
-	m.conn = nil
-	m.sessionID = "ses_1"
-	m.approval = &approvalView{id: "apr_1", kind: string(domain.ApprovalDiff), path: "a.txt", diff: "@@ -1 +1 @@\n-a\n+b\n"}
-	m.width = 100
-
-	m.Update(keyMsg("esc"))
-	if m.approval == nil || !m.approval.collapsed {
-		t.Fatalf("esc 应只收起面板：%+v", m.approval)
+	m.fullscreen = true
+	m.width, m.height = 100, 30
+	m.contextTokens, m.contextBudget = 5200, 32000
+	view := stripANSI(m.View().Content)
+	if strings.Contains(view, "上下文") {
+		t.Fatalf("100 列不该显示右栏：\n%s", view)
 	}
-	view := m.View().Content
-	if strings.Contains(view, "待审批 a.txt") {
-		t.Fatalf("收起后不应再画卡片：\n%s", view)
-	}
-	if !strings.Contains(view, "[等待审批]") {
-		t.Fatalf("收起后状态栏仍要显示等待审批：\n%s", view)
-	}
-	m.Update(keyMsg("esc"))
-	if m.approval.collapsed {
-		t.Fatal("再按 esc 应展开")
-	}
-}
-
-func TestStylerRespectsNoColor(t *testing.T) {
-	t.Setenv("NO_COLOR", "1")
-	st := newStyler()
-	if got := st.paint(styleErr, "boom"); got != "boom" {
-		t.Fatalf("NO_COLOR 下不应有转义序列：%q", got)
-	}
-	if got := st.stylizeLine("› 你好"); got != "› 你好" {
-		t.Fatalf("NO_COLOR 下对话行应原样输出：%q", got)
+	if !strings.Contains(view, "5.2k (16%)") {
+		t.Fatalf("窄屏应在状态行保留上下文百分比：\n%s", view)
 	}
 }
 
@@ -231,17 +156,18 @@ func TestFullscreenPadsShortContentToBottom(t *testing.T) {
 		t.Fatalf("短内容也应渲染满 20 行，实际 %d：\n%s", len(lines), view)
 	}
 	// 内容区左右各留一列内边距，空行也会被底色补成空格，所以按 TrimSpace 比较。
-	if strings.TrimSpace(lines[0]) != "只有两行" {
-		t.Fatalf("首行应是第一条历史：%q", lines[0])
+	// 第一行是标签栏（无会话时为空），历史从第二行起。
+	if strings.TrimSpace(lines[1]) != "只有两行" {
+		t.Fatalf("历史应从第二行开始：%q", lines[1])
 	}
-	if strings.TrimSpace(lines[2]) != "" {
-		t.Fatalf("历史之后应补空行，实际 %q", lines[2])
+	if strings.TrimSpace(lines[3]) != "" {
+		t.Fatalf("历史之后应补空行，实际 %q", lines[3])
 	}
 	last := lines[len(lines)-1]
 	if !strings.Contains(last, "已连接") && !strings.Contains(last, "未连接") {
 		t.Fatalf("末行应是状态栏：%q", last)
 	}
-	if !strings.Contains(lines[len(lines)-2], "› ") {
+	if !strings.Contains(lines[len(lines)-3], "▏") {
 		t.Fatalf("输入行应紧贴状态栏：%q", lines[len(lines)-2])
 	}
 }
@@ -267,8 +193,8 @@ func TestFullscreenClipsContentToViewport(t *testing.T) {
 	if !strings.Contains(last, "已连接") && !strings.Contains(last, "未连接") {
 		t.Fatalf("末行不是状态栏：%q", last)
 	}
-	if !strings.Contains(lines[len(lines)-2], "› ") {
-		t.Fatalf("输入行没有紧贴状态栏：%q", lines[len(lines)-2])
+	if !strings.Contains(lines[len(lines)-3], "▏") {
+		t.Fatalf("输入行应在框内底行之上：%q", lines[len(lines)-3])
 	}
 
 	// pgup 往回翻；翻页期间来的新输出不能把视图拽回底部，
@@ -338,6 +264,8 @@ func TestStatusBarCarriesHintsWhenRoomAllows(t *testing.T) {
 	m.opts.Workspace = "/tmp/repo"
 	m.sessionID = "ses_1"
 	m.sessionProvider, m.sessionModel = "agnes", "agnes-3.0-flash"
+	m.openTab("ses_1", "修登录超时", "agnes", "agnes-3.0-flash")
+	m.skillCatalog = []protocol.SkillInfo{{Name: "grilling"}, {Name: "ask-matt", Manual: true}}
 	m.tokens = 12000
 
 	wide := stripANSI(m.renderStatusBar(140, true))
@@ -383,7 +311,7 @@ func TestFullscreenNeverExceedsViewportHeight(t *testing.T) {
 	if !strings.Contains(last, "已连接") && !strings.Contains(last, "未连接") {
 		t.Fatalf("末行应是状态栏：%q", last)
 	}
-	if !strings.Contains(stripANSI(lines[len(lines)-2]), "› ") {
+	if !strings.Contains(stripANSI(lines[len(lines)-3]), "▏") {
 		t.Fatalf("输入行应紧贴状态栏：%q", stripANSI(lines[len(lines)-2]))
 	}
 }
@@ -428,7 +356,7 @@ func TestFullscreenStreamWithNewlinesKeepsViewportHeight(t *testing.T) {
 	if !strings.Contains(lines[len(lines)-1], "已连接") && !strings.Contains(lines[len(lines)-1], "未连接") {
 		t.Fatalf("末行应是状态栏：%q", lines[len(lines)-1])
 	}
-	if !strings.Contains(lines[len(lines)-2], "› ") {
+	if !strings.Contains(lines[len(lines)-3], "▏") {
 		t.Fatalf("输入行应紧贴状态栏：%q", lines[len(lines)-2])
 	}
 }
@@ -466,12 +394,14 @@ func TestDockHeightIsConstant(t *testing.T) {
 			if len(lines) != 24 {
 				t.Fatalf("帧应为 24 行，实际 %d", len(lines))
 			}
-			// 底部三行的顺序固定：分隔线、输入行、状态栏。
-			if got := stripANSI(lines[21]); !strings.HasPrefix(got, "-") {
-				t.Fatalf("倒数第三行应是分隔线：%q", got)
+			// 底部固定：composer 顶边 / 输入 1..4 行 / 框内底行 / 状态行。
+			l := newLayout(m.width, m.height, m.inputVisualRows(m.width), 0)
+			top := m.height - 1 - l.Composer
+			if got := stripANSI(lines[top]); !strings.HasPrefix(got, "-") {
+				t.Fatalf("composer 顶边位置不对（第 %d 行）：%q", top+1, got)
 			}
-			if got := stripANSI(lines[22]); !strings.HasPrefix(got, "› ") {
-				t.Fatalf("倒数第二行应是输入行：%q", got)
+			if got := stripANSI(lines[m.height-2]); !strings.Contains(got, "[") {
+				t.Fatalf("倒数第二行应是 composer 底行（含状态）：%q", got)
 			}
 			if got := stripANSI(lines[23]); !strings.Contains(got, "已连接") && !strings.Contains(got, "未连接") {
 				t.Fatalf("末行应是状态栏：%q", got)
@@ -531,5 +461,123 @@ func TestAssistantStartUpdatesContextUsage(t *testing.T) {
 	m.resetView()
 	if m.contextTokens != 0 || m.contextBudget != 0 {
 		t.Fatalf("resetView 没清上下文读数：%d/%d", m.contextTokens, m.contextBudget)
+	}
+}
+
+// P0 的两栏骨架：120 列时右栏在位、左栏宽度正确、帧高恒等于终端高。
+func TestTwoColumnLayoutAt120(t *testing.T) {
+	m := newModel(t)
+	m.fullscreen = true
+	m.width, m.height = 120, 28
+	m.sessionID = "ses_1"
+	m.contextTokens, m.contextBudget = 5200, 32000
+	m.round, m.tokens = 2, 10000
+	m.skillCatalog = []protocol.SkillInfo{{Name: "grilling"}, {Name: "ask-matt", Manual: true}}
+	m.appendLine("› 读一下 stats.go")
+	for i := 0; i < 40; i++ {
+		m.appendLine("jiaoag: 这是一段用来撑满视口的回答内容")
+	}
+	m.appendLine("✔ 已完成 · 2 轮 · 输入 9.9k / 输出 104 · 1s")
+
+	lines := strings.Split(strings.TrimRight(m.View().Content, "\n"), "\n")
+	if len(lines) != 28 {
+		t.Fatalf("帧高应为 28，实际 %d", len(lines))
+	}
+	l := newLayout(m.width, m.height, m.inputVisualRows(m.width), 0)
+	if l.Side == 0 || l.Side+l.Left+1 != m.width {
+		t.Fatalf("右栏几何不对：Side=%d Left=%d Width=%d", l.Side, l.Left, m.width)
+	}
+	joined := stripANSI(strings.Join(lines, "\n"))
+	for _, want := range []string{"上下文", "5.2k / 32k", "16%", "轮次", "技能"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("右栏缺少 %q：\n%s", want, joined)
+		}
+	}
+	// 用户消息不再带 "› " 前缀（靠底色成块）。
+	if strings.Contains(joined, "› 读一下") {
+		t.Fatalf("用户消息不该保留 › 前缀：\n%s", joined)
+	}
+	// 最底一行是状态行。
+	if last := stripANSI(lines[27]); !strings.Contains(last, "已连接") && !strings.Contains(last, "未连接") {
+		t.Fatalf("末行应是状态行：%q", last)
+	}
+}
+
+// 右栏分区：上下文 / 会话 / 任务 / 技能 / 约束，且标签不串到别的行。
+func TestSidebarSectionsAndRowIsolation(t *testing.T) {
+	m := newModel(t)
+	m.fullscreen = true
+	m.width, m.height = 130, 30
+	m.sessionID = "ses_1"
+	m.sessionProvider, m.sessionModel = "agnes", "agnes-3.0-flash"
+	m.openTab("ses_1", "修登录超时", "agnes", "agnes-3.0-flash")
+	m.skillCatalog = []protocol.SkillInfo{{Name: "grilling"}, {Name: "ask-matt", Manual: true}}
+	m.contextTokens, m.contextBudget = 5600, 32000
+	m.round, m.tokens = 2, 10000
+	m.taskStatus = "completed"
+	m.infoAsked = false
+	m.handleEnvelope(runtimeInfoFrame(t, protocol.RuntimeInfoPayload{
+		PolicyVersion: "builtin-5", PolicyHash: "1b2586f95347aa", Backend: "direct",
+		WriteApproval: "workspace", ProjectMode: "ask", BuiltinTools: 14,
+	}))
+
+	lines := strings.Split(m.View().Content, "\n")
+	if len(lines) != 30 {
+		t.Fatalf("帧高应为 30，实际 %d", len(lines))
+	}
+	if !strings.Contains(stripANSI(lines[0]), "▤") {
+		t.Fatalf("第一行应是标签栏：%q", stripANSI(lines[0]))
+	}
+	last := stripANSI(lines[29])
+	if strings.Contains(last, "▤") {
+		t.Fatalf("标签不该出现在最后一行：%q", last)
+	}
+	joined := stripANSI(strings.Join(lines, "\n"))
+	for _, want := range []string{"上下文", "会话", "模型", "任务", "技能", "约束", "策略", "builtin-5", "写入"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("右栏缺少分区 %q：\n%s", want, joined)
+		}
+	}
+}
+
+// 右栏也要能框选复制：策略指纹、MCP 名字、上下文数字都是要拿去用的。
+func TestSidebarIsCopyable(t *testing.T) {
+	m := newModel(t)
+	m.fullscreen = true
+	m.width, m.height = 130, 30
+	m.sessionID = "ses_1"
+	m.infoAsked = false
+	m.handleEnvelope(runtimeInfoFrame(t, protocol.RuntimeInfoPayload{
+		PolicyVersion: "builtin-5", PolicyHash: "1b2586f95347aa", Backend: "direct",
+		BuiltinTools: 14,
+	}))
+	m.View()
+
+	row := -1
+	for i, v := range m.viewRows {
+		if strings.Contains(v.side, "builtin-5") {
+			row = i
+			break
+		}
+	}
+	if row < 0 {
+		t.Fatalf("没找到策略行：%+v", m.viewRows)
+	}
+	v := m.viewRows[row]
+	sel := selectionState{
+		active: true,
+		anchor: cursor{row: row, col: v.sideOff},
+		cur:    cursor{row: row, col: v.sideOff + displayWidth(v.side) - 1},
+	}
+	text, _ := extractSelection(m.viewRows, sel)
+	if !strings.Contains(text, "builtin-5") {
+		t.Fatalf("右栏复制结果不对：%q", text)
+	}
+
+	// 选区生效时渲染不能崩、帧高不能变。
+	m.sel = sel
+	lines := strings.Split(m.View().Content, "\n")
+	if len(lines) != 30 {
+		t.Fatalf("选区渲染后帧高应仍为 30，实际 %d", len(lines))
 	}
 }

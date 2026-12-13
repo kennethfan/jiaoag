@@ -215,7 +215,13 @@ func (m *Model) taskSummaryLine(s domain.TaskStatusPayload) string {
 			humanTokens(s.PromptTok), humanTokens(s.OutputTok)))
 	}
 	if !m.taskStartedAt.IsZero() {
-		parts = append(parts, elapsedLabel(time.Since(m.taskStartedAt)))
+		// 一秒内完成的任务很多：统一显示 "0s" 会让人以为没记录时间。
+		d := time.Since(m.taskStartedAt)
+		if d < time.Second {
+			parts = append(parts, fmt.Sprintf("%dms", d.Milliseconds()))
+		} else {
+			parts = append(parts, elapsedLabel(d))
+		}
 	}
 	m.taskStartedAt = time.Time{}
 	line := icon + " " + label

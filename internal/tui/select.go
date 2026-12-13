@@ -20,6 +20,15 @@ type viewLine struct {
 	// abs 是这一行在完整内容里的行号（只对 selectable 行有效）：键盘选择
 	// 用内容行号做坐标，翻页后仍然成立；固定行填 -1。
 	abs int
+	// lead 是行首的前缀（缩进、竖线、底色）：框选时原样保留，否则一选就
+	// 把整行的缩进吃掉、文字跳到屏幕最左边。
+	lead string
+	// off 是前缀占的显示列数：鼠标列坐标要减掉它才能切到 text 上。
+	off int
+	// side / sideOff 是两栏布局下右栏在这一行的内容与它在屏幕上的起始列。
+	// 右栏也要能框选复制：策略指纹、MCP 名字、上下文数字都是要拿去用的。
+	side    string
+	sideOff int
 }
 
 // cursor 是屏幕上的一个单元格坐标：row 为屏幕行号（0 起），col 为显示列（0 起）。
@@ -165,7 +174,20 @@ func extractSelection(rows []viewLine, sel selectionState) (string, int) {
 		if to < from {
 			continue
 		}
-		piece := sliceCells(row.text, from, to)
+		piece := sliceCells(row.text, from, minInt(to, width-1))
+		// 选区落到右栏时把它也带上：两栏在屏幕上是同一行。
+		if row.side != "" && to >= row.sideOff {
+			sf := from - row.sideOff
+			if sf < 0 {
+				sf = 0
+			}
+			if extra := sliceCells(row.side, sf, to-row.sideOff); extra != "" {
+				if piece != "" {
+					piece += "  "
+				}
+				piece += strings.TrimRight(extra, " ")
+			}
+		}
 		if piece == "" {
 			continue
 		}
@@ -552,4 +574,11 @@ func (m *Model) copyKeySelection() (tea.Model, tea.Cmd) {
 	}
 	m.exitSelectMode()
 	return m, copyCmd(text, lines)
+}
+
+func minInt(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
 }

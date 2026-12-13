@@ -30,6 +30,7 @@ func TestMCPCommandAsksForList(t *testing.T) {
 
 func TestMCPListResultOpensPanel(t *testing.T) {
 	m := newModel(t)
+	m.mcpPanelAsked = true
 	env, err := protocol.New(protocol.TypeMCPListResult, protocol.MCPListResultPayload{
 		Servers: []protocol.MCPServerInfo{
 			{
@@ -70,6 +71,7 @@ func TestMCPPanelEmptyListDoesNotOpen(t *testing.T) {
 		t.Fatalf("构造帧: %v", err)
 	}
 
+	m.mcpPanelAsked = true
 	m.handleEnvelope(env)
 	if m.mcpPanel != nil {
 		t.Fatal("空列表不该开一个没有任何内容的面板")

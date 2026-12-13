@@ -56,6 +56,7 @@ func TestStatusCommandAsksRuntimeInfo(t *testing.T) {
 
 func TestRuntimeInfoResultOpensPanel(t *testing.T) {
 	m := newModel(t)
+	m.infoAsked = true
 	m.handleEnvelope(runtimeInfoFrame(t, sampleRuntimeInfo()))
 	if m.statusPanel == nil {
 		t.Fatal("runtime.info.result 应该打开面板")
@@ -87,6 +88,7 @@ func TestStatusRowsSkipEmptyValues(t *testing.T) {
 
 func TestStatusKeyClosesPanel(t *testing.T) {
 	m := newModel(t)
+	m.infoAsked = true
 	m.handleEnvelope(runtimeInfoFrame(t, sampleRuntimeInfo()))
 	m.handleStatusKey("esc")
 	if m.statusPanel != nil {

@@ -170,6 +170,16 @@ func (m *Model) switchSessionCmd(oldID string, sub protocol.EventSubscribePayloa
 				return closedMsg{err: err}
 			}
 		}
+		// 右栏要显示 MCP 连接状态：每个会话拉一次（只读快照，不启动子进程）。
+		if mcp := m.mcpToFetch(sub.SessionID); mcp != nil {
+			env, err := protocol.New(protocol.TypeMCPList, *mcp)
+			if err != nil {
+				return connectErrMsg{err: err}
+			}
+			if err := conn.Send(env); err != nil {
+				return closedMsg{err: err}
+			}
+		}
 		return nil
 	}
 }
@@ -185,6 +195,18 @@ func (m *Model) catalogToFetch(sessionID string) *protocol.SkillListPayload {
 	}
 	m.skillFetching = true
 	return &protocol.SkillListPayload{SessionID: sessionID}
+}
+
+// mcpToFetch 决定这次切会话要不要顺带拉 MCP 快照：同一个会话只拉一次。
+func (m *Model) mcpToFetch(sessionID string) *protocol.MCPListPayload {
+	if m.conn == nil || sessionID == "" {
+		return nil
+	}
+	if m.mcpFetching || m.mcpFetchedFor == sessionID {
+		return nil
+	}
+	m.mcpFetching = true
+	return &protocol.MCPListPayload{SessionID: sessionID}
 }
 
 func (m *Model) renderSessionsPanel() string {
