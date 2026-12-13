@@ -74,6 +74,27 @@ func (s styler) paint(kind style, text string) string {
 //
 // 用前缀判定而不是在写入时打标：历史行已经在 m.dialog 里，按语义前缀着色
 // 不需要改动事件的写入路径，也保证回放出来的历史与新行样式一致。
+// zebraBG 是斑马纹的浅底色（256 色索引 236，深灰）。
+//
+// 只在对话块上按块交替使用：整屏每行交替会读成打字机色带。
+const zebraBG = "\x1b[48;5;236m"
+
+// shade 给一行铺上斑马底色，并补空格到整行宽度。
+//
+// 必须铺满：不补空格时右侧会露出参差的锯齿块，比没有底色更难看。行内已有
+// 的前景色会在 reset 处把底色一起清掉，所以每个 reset 后面都要重新挂上背景。
+func (s styler) shade(line string, on bool, width int) string {
+	if !on || !s.enabled {
+		return line
+	}
+	inner := strings.ReplaceAll(line, "\x1b[0m", "\x1b[0m"+zebraBG)
+	pad := width - displayWidth(line)
+	if pad < 0 {
+		pad = 0
+	}
+	return zebraBG + inner + strings.Repeat(" ", pad) + "\x1b[0m"
+}
+
 func (s styler) stylizeLine(line string) string {
 	if !s.enabled || line == "" {
 		return line

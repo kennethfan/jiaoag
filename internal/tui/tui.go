@@ -548,6 +548,33 @@ func (m *Model) modalOpen() bool {
 		m.help
 }
 
+// blockKind 把一行历史归到「谁在说」：斑马底色按这个类别翻转。
+//
+// 续行（缩进的正文、工具输出）返回空串，沿用上一块的底色；轮次分隔线是
+// 结构标记而不是内容，单独一类，不参与交替。
+func blockKind(line string) string {
+	trimmed := strings.TrimLeft(line, " ")
+	switch {
+	case strings.HasPrefix(trimmed, "› "):
+		return "prompt"
+	case strings.HasPrefix(trimmed, "jiaoag:"):
+		return "assistant"
+	case strings.HasPrefix(trimmed, "⚙"):
+		return "tool"
+	case strings.HasPrefix(trimmed, "── "):
+		return "meta"
+	default:
+		return ""
+	}
+}
+
+// contentPadding 是对话正文左右各留的空白列数，contentIndent 是据此得到的缩进。
+//
+// 只作用于内容区：面板与状态栏自己有内边距，再缩一次会显得飘。
+const contentPadding = 2
+
+var contentIndent = strings.Repeat(" ", contentPadding)
+
 // Update 处理按键、连接结果与后续帧。
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
@@ -1777,6 +1804,8 @@ func (m *Model) View() tea.View {
 		height = 30
 	}
 
+	// 对话正文左右各留一列空白：文字贴着屏幕边缘时，长段落读起来很挤。
+	// 面板与流式段落也走同一个缩进，避免行首参差。
 	// 一、内容：历史 + 正在流式的段落。样式只在渲染时施加，
 	// m.dialog 里始终是纯文本，回放与测试都不受颜色影响。
 	content := make([]string, 0, len(m.dialog)+1)
@@ -1784,13 +1813,23 @@ func (m *Model) View() tea.View {
 	// 与复制靠它把屏幕坐标还原成文字。
 	contentMeta := make([]viewLine, 0, len(m.dialog)+1)
 	group := 0
+	// curShade 由下面遍历 dialog 时按「块」翻转：斑马底色以块为单位交替。
+	curShade := false
 	appendContent := func(styled string) {
+		// 左右各留一列，文字不贴着屏幕边缘；宽度先扣掉再折行，底色仍按整宽铺。
+		inner := width - 2*contentPadding
+		if inner < 1 {
+			inner = 1
+		}
 		for _, seg := range strings.Split(styled, "\n") {
-			for _, row := range wrapStyled(seg, width) {
+			for _, row := range wrapStyled(seg, inner) {
+				row = contentIndent + row
+				// 底色必须等折行之后上：只有知道这一行的真实宽度，才能补满整行。
+				row = m.styler.shade(row, curShade, width)
 				content = append(content, row)
 				// 流式段末尾的光标不属于正文，复制时去掉。
 				contentMeta = append(contentMeta, viewLine{
-					text:       strings.TrimSuffix(stripANSI(row), "▏"),
+					text:       strings.TrimSuffix(strings.TrimPrefix(stripANSI(row), contentIndent), "▏"),
 					group:      group,
 					abs:        len(contentMeta),
 					selectable: true,
@@ -1799,11 +1838,33 @@ func (m *Model) View() tea.View {
 			group++
 		}
 	}
+	prevKind := ""
+	prevBlank := true // 开头不补空行
 	for _, line := range m.dialog {
 		// 一条历史里可能夹着换行（工具输出、面板摘要）。先拆开，否则下面
 		// 按「条目数」算高度会低估实际占用的行数，底部区就被推出屏幕。
+		kind := blockKind(line)
+		// 块前留一行空白：没有间隔时斑马底色会连成一片，读起来仍像一个整块。
+		// 已经空过就不再补，避免连续空行把内容推向屏幕外。
+		if kind != "" && kind != "meta" && kind != prevKind && len(content) > 0 && !prevBlank {
+			curShade = false
+			appendContent(m.styler.stylizeLine(""))
+		}
+		switch kind {
+		case "meta":
+			curShade = false
+		case "":
+		default:
+			if kind != prevKind {
+				curShade = !curShade
+				prevKind = kind
+			}
+		}
 		appendContent(m.styler.stylizeLine(line))
+		prevBlank = strings.TrimSpace(line) == ""
 	}
+	// 思考与流式文本不上底色：它们在动，整块底色只会闪。
+	curShade = false
 	// 思考内容：默认限高窗口，ctrl+t 在「窗口 / 全文 / 折叠」之间循环。
 	m.appendThought(appendContent)
 	if m.stream != "" {
@@ -1890,8 +1951,13 @@ func (m *Model) View() tea.View {
 		// 头部再补一条横线：只有底部一条线时整屏看不出边界，像一坨悬浮文本。
 		// 上下两条线把「头部 / 内容 / 输入 + 状态」三段分开。
 		top = append(top, m.styler.paint(styleMuted, strings.Repeat("-", width)))
+		// 横线与正文之间空一行：贴着线读起来局促。
+		// 空字符串经 wrapAll 会被当成零行丢弃，所以留白用一格空格。
+		top = append(top, " ")
 	}
-	dock := make([]string, 0, dockRows)
+	dock := make([]string, 0, dockRows+1)
+	// 正文与底部横线之间空一行，与头部对称。
+	dock = append(dock, " ")
 	dock = append(dock, m.styler.paint(styleMuted, strings.Repeat("-", width)))
 	dock = append(dock, m.renderInputRow(width, modal))
 	dock = append(dock, strings.Split(strings.TrimRight(m.renderStatusBar(width, !modal), "\n"), "\n")...)
@@ -2335,8 +2401,23 @@ func (m *Model) renderHelpPanel() string {
 		dropped := len(rows) - maxRows
 		rows = append(rows[:maxRows:maxRows], [2]string{"…", fmt.Sprintf("还有 %d 项，终端加高可看全", dropped)})
 	}
-	for _, row := range rows {
-		fmt.Fprintf(&b, "%s%s\n", padDisplay(s.paint(styleAccent, row[0]), 10), s.paint(stylePlain, row[1]))
+	// 两列并排：键位与说明各占一列。单列时 30 多行放不进 24 行终端，
+	// 后半截只能截断——偏偏被截掉的正是「有哪些命令」。
+	colW := (panelWidth - 3) / 2
+	cell := func(r [2]string) string {
+		room := colW - 10
+		if room < 6 {
+			room = 6
+		}
+		return s.paint(styleAccent, padDisplay(r[0], 10)) + s.paint(stylePlain, truncateDisplay(r[1], room))
+	}
+	for i := 0; i < len(rows); i += 2 {
+		line := padDisplay(cell(rows[i]), colW)
+		if i+1 < len(rows) {
+			line += " " + cell(rows[i+1])
+		}
+		b.WriteString(strings.TrimRight(line, " "))
+		b.WriteByte('\n')
 	}
 	b.WriteString(s.paint(styleMuted, strings.Repeat("─", panelWidth)) + "\n")
 	for _, line := range info {
@@ -2356,8 +2437,7 @@ func (m *Model) helpRows() [][2]string {
 		{"esc", "取消运行中的任务 / 关闭面板 / 退出"},
 		{"?", "打开或关闭这个面板"},
 		{"ctrl+q", "队列面板"},
-		{"ctrl+n / ctrl+p", "在会话标签之间循环"},
-		{"ctrl+w", "关掉当前会话标签（至少保留一个）"},
+		{"ctrl+n / ctrl+p / ctrl+w", "会话标签：切换 / 关闭（至少保留一个）"},
 		{"ctrl+r", "重连"},
 		{"ctrl+t", "展开/折叠模型的思考内容"},
 		{"ctrl+f", "切换全屏 / 内联（默认全屏，状态栏钉底）"},
@@ -2369,8 +2449,7 @@ func (m *Model) helpRows() [][2]string {
 		{"/skill", "指定下一条任务加载的技能"},
 		{"/技能名 问题", "用某个「仅手动」技能直接提交任务（不带问题则先指定）"},
 		{"/mcp", "MCP server 与工具数"},
-		{"/allow", "本会话的放行列表（可撤销，之后的同类操作会重新询问）"},
-		{"/ps", "后台进程（含孤儿，可停止/终止/删记录）"},
+		{"/allow /ps", "本会话放行列表 / 后台进程（含孤儿），都能撤销、停止或删记录"},
 		{"/roots", "会话挂载的附加根"},
 		{"/new", "新开一条会话（作为新标签，旧会话继续在后台跑）"},
 		{"/sessions", "会话列表：切换、改名、删除"},
