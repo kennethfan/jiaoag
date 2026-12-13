@@ -65,11 +65,16 @@ type styler struct {
 // （哪怕为空串以外的任何值）就关闭颜色；TERM=dumb 同样关闭。
 func newStyler() styler {
 	if _, set := os.LookupEnv("NO_COLOR"); set {
+		highlightEnabled = false
 		return styler{}
 	}
 	if os.Getenv("TERM") == "dumb" {
+		highlightEnabled = false
 		return styler{}
 	}
+	// 高亮缓存里存的字符串带不带转义序列，取决于颜色是否开启；两处必须同步，
+	// 否则关掉颜色会从缓存里漏出转义序列。
+	highlightEnabled = true
 	term := os.Getenv("TERM")
 	return styler{
 		enabled: true,

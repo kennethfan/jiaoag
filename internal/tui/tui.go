@@ -103,6 +103,9 @@ type Model struct {
 	costUSD   float64
 	costKnown bool
 
+	// hlCache 缓存代码块的高亮结果：View 每帧重排整段对话，没有缓存时
+	// 一段长代码会被反复分词。
+	hlCache map[string][]string
 	// sideMCP 是右栏用的 MCP 连接快照：会话切换时自动拉一次（不启动进程）。
 	sideMCP       []protocol.MCPServerInfo
 	mcpFetching   bool
@@ -2403,44 +2406,74 @@ func (m *Model) buildContentRows(width int) ([]string, []viewLine) {
 	header := m.turnHeader()
 	lastKind := ""
 	codeFence := false
+	codeLang := ""
+	var codeLines []string
+	// 代码块整体高亮：chroma 需要整段上下文（未闭合的字符串、缩进块），
+	// 逐行分词会把跨行结构切碎。
+	flushCode := func() {
+		if len(codeLines) == 0 {
+			return
+		}
+		hl := m.highlightBlock(codeLang, codeLines)
+		for i, line := range codeLines {
+			styled := paintStyle(stylePlain, line)
+			if hl != nil && i < len(hl) {
+				styled = hl[i]
+			}
+			appendRow(styled, line, false, true)
+		}
+		codeLines = nil
+	}
 	for _, raw := range m.dialog {
 		gid, mark, line := splitToolMark(raw)
 		if mark != 0 && !m.groupLineVisible(gid, mark, present) {
 			continue
 		}
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "```") {
-			if !codeFence {
-				lang := strings.TrimSpace(strings.TrimPrefix(trimmed, "```"))
-				if lang == "" {
-					lang = "代码"
-				}
-				appendRow(m.styler.paint(styleFaint, "  "+lang), "  "+lang, false, true)
-			}
-			codeFence = !codeFence
-			continue
-		}
-		if codeFence {
-			// 代码行不上行内样式：`#`、`**` 在代码里都是语义。
-			appendRow(m.styler.paint(stylePlain, line), line, false, true)
-			continue
-		}
 		kind := blockKind(line)
-		if kind == "prompt" {
-			// 用户消息靠底色成块，不再需要 "› " 前缀；留着等于用字符猜角色。
-			line = strings.TrimPrefix(line, "› ")
+		if kind == "assistant" && lastKind != "assistant" && header != "" {
+			appendRow(header, "", false, false)
 		}
-		if kind == "assistant" {
-			if lastKind != "assistant" && header != "" {
-				appendRow(header, "", false, false)
+		// 一条 dialog 条目里可能夹着换行（模型回答、工具输出）。围栏与代码行
+		// 都必须按物理行处理：整段当成一行的话，语言名会连上正文，闭合围栏
+		// 永远匹配不到。
+		for i, seg := range strings.Split(line, "\n") {
+			trimmed := strings.TrimSpace(seg)
+			if strings.HasPrefix(trimmed, "```") {
+				if !codeFence {
+					codeLang = strings.TrimSpace(strings.TrimPrefix(trimmed, "```"))
+					label := codeLang
+					if label == "" {
+						label = "代码"
+					}
+					appendRow(m.styler.paint(styleFaint, "  "+label), "  "+label, false, true)
+				} else {
+					flushCode()
+				}
+				codeFence = !codeFence
+				continue
 			}
-			line = strings.TrimPrefix(line, "jiaoag: ")
+			if codeFence {
+				// 代码行不进 markdown：`#`、`**` 在代码里都是语义。
+				codeLines = append(codeLines, seg)
+				continue
+			}
+			text := seg
+			if i == 0 {
+				switch kind {
+				case "prompt":
+					// 用户消息靠底色成块，不再需要 "› " 前缀。
+					text = strings.TrimPrefix(text, "› ")
+				case "assistant":
+					text = strings.TrimPrefix(text, "jiaoag: ")
+				}
+			}
+			appendRow(m.styler.stylizeLine(text), text, kind == "prompt", false)
 		}
-		appendRow(m.styler.stylizeLine(line), line, kind == "prompt", false)
 		if kind != "" {
 			lastKind = kind
 		}
 	}
+	flushCode()
 	m.appendThought(func(styled string) { appendRow(styled, "", false, false) })
 	if m.stream != "" {
 		if lastKind != "assistant" && header != "" {
