@@ -261,6 +261,41 @@ func (a *App) UpdateSession(ctx context.Context, id domain.SessionID, provider, 
 	return sess, nil
 }
 
+// SetSessionMode 切换会话的工作模式（plan / work / code）。
+//
+// 只影响之后新建的 agent：正在执行的任务按提交时冻结的系统提示跑完。
+// 同一模式重复设置是幂等的——界面上的 shift+tab 会一路按过去，不该每次都写事件。
+func (a *App) SetSessionMode(ctx context.Context, id domain.SessionID, raw string) (domain.Session, error) {
+	if a.closedNow() {
+		return domain.Session{}, ErrAppClosed
+	}
+	mode, err := domain.ParseSessionMode(strings.TrimSpace(raw))
+	if err != nil {
+		return domain.Session{}, err
+	}
+	sess, err := a.store.GetSession(ctx, id)
+	if err != nil {
+		return domain.Session{}, err
+	}
+	if sess.Mode == mode {
+		return sess, nil
+	}
+	sess.Mode = mode
+	sess.UpdatedAt = domain.Now()
+
+	ev, err := domain.NewEvent(domain.EventSessionUpdated, sess.ID, "",
+		domain.SessionUpdatedPayload{Provider: sess.Provider, Model: sess.Model, Mode: string(mode)})
+	if err != nil {
+		return domain.Session{}, err
+	}
+	if err := a.commit(func() ([]domain.Event, error) {
+		return a.store.SetSessionMode(ctx, sess, []domain.Event{ev})
+	}); err != nil {
+		return domain.Session{}, err
+	}
+	return sess, nil
+}
+
 // maxSessionPromptRunes 限制会话附加提示的长度。
 //
 // 它是常驻系统提示的一部分，每次请求都要付 token；给到 4k 字已经足够写清

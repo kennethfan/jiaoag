@@ -26,6 +26,8 @@ type sessionTab struct {
 	Unread   int
 	Provider string
 	Model    string
+	// Mode 是会话工作模式（plan / work / code）；空表示 work。
+	Mode string
 }
 
 // tabIndex 返回会话所在标签的下标，没打开时返回 -1。
@@ -78,7 +80,15 @@ func (m *Model) syncCurrentTab() {
 	if m.sessionModel != "" {
 		t.Model = m.sessionModel
 	}
+	t.Mode = m.sessionMode
 	t.Status = m.taskStatus
+}
+
+// setTabMode 让模式切换立刻反映到标签（切回来时不用再等一次回包）。
+func (m *Model) setTabMode(id, mode string) {
+	if i := m.tabIndex(id); i >= 0 {
+		m.tabs[i].Mode = mode
+	}
 }
 
 // setTabTitle 让改名立刻反映到标签行（事件与回帧两条路径都会调）。
@@ -114,6 +124,7 @@ func (m *Model) activateTab(id, oldID string) (tea.Model, tea.Cmd) {
 	m.resetView()
 	m.sessionID = id
 	m.sessionTitle, m.sessionProvider, m.sessionModel = t.Title, t.Provider, t.Model
+	m.sessionMode = t.Mode
 	m.taskStatus = t.Status
 	t.Unread = 0
 	m.appendLine(sessionHeadline("切换到会话", t.Title))
@@ -312,6 +323,9 @@ func (m *Model) restoreWorkspaceSessions(sessions []protocol.SessionSummaryPaylo
 	for i := len(sessions) - 1; i >= 0; i-- {
 		s := sessions[i]
 		t := m.openTab(s.ID, s.Title, s.Provider, s.Model)
+		if t != nil {
+			t.Mode = s.Mode
+		}
 		if t != nil && s.ActiveTasks > 0 {
 			t.Status = string(domain.TaskRunning)
 		}
@@ -320,6 +334,7 @@ func (m *Model) restoreWorkspaceSessions(sessions []protocol.SessionSummaryPaylo
 	m.sessionID = cur.ID
 	m.sessionTitle = cur.Title
 	m.sessionProvider, m.sessionModel = cur.Provider, cur.Model
+	m.sessionMode = cur.Mode
 	m.taskStatus = ""
 	if cur.ActiveTasks > 0 {
 		m.taskStatus = string(domain.TaskRunning)

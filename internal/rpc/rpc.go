@@ -75,6 +75,7 @@ type Service interface {
 	SessionManage(ctx context.Context, p Principal, in protocol.SessionManagePayload) (protocol.SessionManageResultPayload, error)
 	SessionRename(ctx context.Context, p Principal, in protocol.SessionRenamePayload) (protocol.SessionPayload, error)
 	SessionPrompt(ctx context.Context, p Principal, in protocol.SessionPromptPayload) (protocol.SessionPayload, error)
+	SessionMode(ctx context.Context, p Principal, in protocol.SessionModePayload) (protocol.SessionPayload, error)
 	SessionDelete(ctx context.Context, p Principal, in protocol.SessionDeletePayload) error
 	SessionList(ctx context.Context, p Principal) (protocol.SessionListResultPayload, error)
 

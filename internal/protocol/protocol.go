@@ -36,6 +36,8 @@ const (
 	TypeSessionRenamed      = "session.renamed"       // S→C
 	TypeSessionPrompt       = "session.prompt"        // C→S，设置会话附加提示
 	TypeSessionPrompted     = "session.prompted"      // S→C
+	TypeSessionMode         = "session.mode"          // C→S，切换 plan/work/code
+	TypeSessionModeSet      = "session.mode.set"      // S→C
 	TypeSessionDelete       = "session.delete"        // C→S
 	TypeSessionDeleted      = "session.deleted"       // S→C
 	TypeProviderModels      = "provider.models"       // C→S：列出该会话供应商的可用模型
@@ -182,6 +184,14 @@ type SessionPromptPayload struct {
 	Text      string `json:"text"`
 }
 
+// SessionModePayload 切换会话的工作模式（ADR-0068）。
+//
+// Mode 取 plan / work / code；空串按 work 处理，非法值由服务端拒绝。
+type SessionModePayload struct {
+	SessionID string `json:"session_id"`
+	Mode      string `json:"mode"`
+}
+
 // ProviderModelsPayload 请求列出某个会话所属供应商的可用模型。
 type ProviderModelsPayload struct {
 	SessionID string `json:"session_id"`
@@ -208,6 +218,8 @@ type SessionPayload struct {
 	Provider  string               `json:"provider,omitempty"`
 	Model     string               `json:"model,omitempty"`
 	Title     string               `json:"title,omitempty"`
+	// Mode 是会话工作模式（plan / work / code）；空表示 work。
+	Mode string `json:"mode,omitempty"`
 	// PromptAppend 是本会话的附加系统提示（用户自己写的，只影响这一条会话）。
 	PromptAppend string `json:"prompt_append,omitempty"`
 	CreatedAt    int64  `json:"created_at,omitempty"`
@@ -269,6 +281,8 @@ type SessionSummaryPayload struct {
 	Workspace string `json:"workspace"`
 	Provider  string `json:"provider,omitempty"`
 	Model     string `json:"model,omitempty"`
+	// Mode 是会话工作模式（plan / work / code）；空表示 work。
+	Mode string `json:"mode,omitempty"`
 	// Tasks 是任务总数，ActiveTasks 是其中未终态的（queued/running/waiting_approval）。
 	// 有活动任务的会话既不能切走也不能删：切走会让审批面板错位，删掉会把
 	// 还在跑的 goroutine 甩在后面。

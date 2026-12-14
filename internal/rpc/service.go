@@ -112,6 +112,7 @@ func (c *Core) SessionManage(ctx context.Context, p Principal, in protocol.Sessi
 			Workspace:        sum.Workspace,
 			Provider:         sum.Provider,
 			Model:            sum.Model,
+			Mode:             string(sum.Mode),
 			Tasks:            sum.Tasks,
 			ActiveTasks:      sum.ActiveTasks,
 			PromptTokens:     sum.PromptTokens,
@@ -139,6 +140,27 @@ func (c *Core) SessionRename(ctx context.Context, p Principal, in protocol.Sessi
 			return protocol.SessionPayload{}, notFound(err)
 		}
 		return protocol.SessionPayload{}, internal(err)
+	}
+	return sessionPayload(sess), nil
+}
+
+// SessionMode 切换会话工作模式（plan / work / code）。
+//
+// 它是写操作：只读令牌被 guardWrite 拦下。模式本身不放宽任何权限，
+// 只决定给模型哪些工具与哪种语气。
+func (c *Core) SessionMode(ctx context.Context, p Principal, in protocol.SessionModePayload) (protocol.SessionPayload, error) {
+	if err := c.guardWrite(p, protocol.TypeSessionMode); err != nil {
+		return protocol.SessionPayload{}, err
+	}
+	if c.app == nil {
+		return protocol.SessionPayload{}, &Error{Code: protocol.CodeUnsupported, Message: "服务端尚未接入会话存储"}
+	}
+	if in.SessionID == "" {
+		return protocol.SessionPayload{}, badRequest("缺少 session_id")
+	}
+	sess, err := c.app.SetSessionMode(ctx, domain.SessionID(in.SessionID), in.Mode)
+	if err != nil {
+		return protocol.SessionPayload{}, badRequest("%s", err)
 	}
 	return sessionPayload(sess), nil
 }
@@ -542,6 +564,7 @@ func sessionPayload(sess domain.Session) protocol.SessionPayload {
 		Provider:     sess.Provider,
 		Model:        sess.Model,
 		Title:        sess.Title,
+		Mode:         string(sess.Mode),
 		PromptAppend: sess.PromptAppend,
 		CreatedAt:    sess.CreatedAt.UnixMilli(),
 		UpdatedAt:    sess.UpdatedAt.UnixMilli(),

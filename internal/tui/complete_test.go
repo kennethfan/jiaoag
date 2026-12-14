@@ -32,8 +32,9 @@ func TestSlashOpensCompletionList(t *testing.T) {
 func TestCompletionFiltersAndCompletes(t *testing.T) {
 	m := newModel(t)
 	typeText(t, m, "/mod")
-	if items := m.visibleCompletion(); len(items) != 2 {
-		t.Fatalf("/mod 应有两个候选，得到 %d", len(items))
+	// /models、/model、/mode 三条都以 /mod 开头。
+	if items := m.visibleCompletion(); len(items) != 3 {
+		t.Fatalf("/mod 应有三条候选，得到 %d", len(items))
 	}
 
 	m.Update(keyMsg("down"))

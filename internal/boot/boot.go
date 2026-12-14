@@ -530,9 +530,14 @@ func runtimeDeps(cfg *config.Config, log *slog.Logger, backend execpkg.Backend, 
 			// 项目级 server 与全局同名时覆盖全局（mergeServers 统一处理）。
 			sources := []tools.Source{
 				tools.NewStaticSource("builtin", base...),
+				// MCP 保留在计划模式：LSP 这类只读 server 正是调查代码的主力，
+				// 外部调用仍按审批流走（trust: allow 的 server 例外，见文档）。
 				mcpManager.Source(ws.Root(), mcppkg.ServersFromProject(env.ProjectServers)),
-				// 插件同样只是增强：进程起不来时该来源为空，其余工具照常。
-				pluginManager.Source(ws, env),
+			}
+			if domain.SessionMode(env.Mode) != domain.ModePlan {
+				// 插件能提出写入与命令，计划模式下整台来源不装：少一个可被
+				// 说服「顺手改一下」的入口。
+				sources = append(sources, pluginManager.Source(ws, env))
 			}
 			registry, errs := tools.NewRegistryFrom(context.Background(), sources...)
 			for _, err := range errs {
@@ -572,16 +577,22 @@ func runtimeDeps(cfg *config.Config, log *slog.Logger, backend execpkg.Backend, 
 // 单独抽出来是为了让 /status 能数清「这台运行时到底给了模型多少工具」，
 // 而不必为了报一个数字重新装配一遍注册表。
 func builtinTools(ws *workspace.Workspace, env tools.RuntimeEnv, cfg *config.Config) []tools.Tool {
+	// 计划模式只装只读能力：写入、命令、后台进程、remember 都不在清单里，
+	// 模型连「有这个工具」都看不到，不会许下它做不到的承诺（ADR-0068）。
+	plan := domain.SessionMode(env.Mode) == domain.ModePlan
 	base := []tools.Tool{
 		tools.NewReadFileWithRoots(ws, env.Roots),
 		tools.NewGrepWithRoots(ws, env.Roots),
 		tools.NewGlobWithRoots(ws, env.Roots),
-		tools.NewWriteFileWithRoots(ws, env.Roots), tools.NewEditFileWithRoots(ws, env.Roots),
-		tools.NewRunCommand(ws, env), tools.NewCheckCommand(ws, env),
-		tools.NewReadOutput(env), tools.NewStopCommand(env),
 		tools.NewGitStatus(ws, env), tools.NewGitDiff(ws, env), tools.NewGitLog(ws, env),
 	}
-	if cfg.Agent.MemoryEnabled() {
+	if !plan {
+		base = append(base,
+			tools.NewWriteFileWithRoots(ws, env.Roots), tools.NewEditFileWithRoots(ws, env.Roots),
+			tools.NewRunCommand(ws, env), tools.NewCheckCommand(ws, env),
+			tools.NewReadOutput(env), tools.NewStopCommand(env))
+	}
+	if !plan && cfg.Agent.MemoryEnabled() {
 		base = append(base, tools.NewRemember(ws))
 	}
 	// 技能索引与工具同源：catalog 由 app 按工作区加载后经 env 传进来。

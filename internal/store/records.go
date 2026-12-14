@@ -34,11 +34,15 @@ func (s *Store) CreateSession(ctx context.Context, sess domain.Session, events [
 	if err != nil {
 		return nil, err
 	}
+	mode := string(sess.Mode)
+	if mode == "" {
+		mode = string(domain.ModeWork)
+	}
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO sessions(id, workspace, provider, model, title, created_at, updated_at, roots)
-		 VALUES(?,?,?,?,?,?,?,?)`,
+		`INSERT INTO sessions(id, workspace, provider, model, title, created_at, updated_at, roots, mode)
+		 VALUES(?,?,?,?,?,?,?,?,?)`,
 		string(sess.ID), sess.Workspace, sess.Provider, sess.Model, sess.Title,
-		ts(sess.CreatedAt), ts(sess.UpdatedAt), roots); err != nil {
+		ts(sess.CreatedAt), ts(sess.UpdatedAt), roots, mode); err != nil {
 		return nil, fmt.Errorf("store: 写入会话 %s: %w", sess.ID, err)
 	}
 
@@ -53,6 +57,47 @@ func (s *Store) CreateSession(ctx context.Context, sess domain.Session, events [
 }
 
 // UpdateSession 更新会话的供应商/模型，并与事件原子提交。
+// SetSessionMode 只更新工作模式与 updated_at，其余字段不动。
+func (s *Store) SetSessionMode(ctx context.Context, sess domain.Session, events []domain.Event) ([]domain.Event, error) {
+	if !sess.ID.Valid() {
+		return nil, fmt.Errorf("store: 会话 id 为空")
+	}
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("store: 开始事务: %w", err)
+	}
+	defer tx.Rollback()
+
+	if sess.UpdatedAt.IsZero() {
+		sess.UpdatedAt = domain.Now()
+	}
+	mode := string(sess.Mode)
+	if mode == "" {
+		mode = string(domain.ModeWork)
+	}
+	res, err := tx.ExecContext(ctx,
+		`UPDATE sessions SET mode=?, updated_at=? WHERE id=?`,
+		mode, ts(sess.UpdatedAt), string(sess.ID))
+	if err != nil {
+		return nil, fmt.Errorf("store: 更新会话 %s: %w", sess.ID, err)
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return nil, fmt.Errorf("store: 会话 %s: %w", sess.ID, domain.ErrNotFound)
+	}
+
+	stored, err := appendEventsTx(ctx, tx, sess.ID, events)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return stored, nil
+}
+
 func (s *Store) UpdateSession(ctx context.Context, sess domain.Session, events []domain.Event) ([]domain.Event, error) {
 	if !sess.ID.Valid() {
 		return nil, fmt.Errorf("store: 会话 id 为空")
@@ -127,7 +172,7 @@ func (s *Store) SetSessionPrompt(ctx context.Context, sess domain.Session, event
 	return stored, nil
 }
 
-const sessionColumns = `id, workspace, provider, model, title, created_at, updated_at, roots, prompt_append`
+const sessionColumns = `id, workspace, provider, model, title, created_at, updated_at, roots, prompt_append, mode`
 
 // scanSession 扫描一行会话，extra 用于同一行里附加的统计列（会话管理面板）。
 func scanSession(row interface{ Scan(...any) error }, extra ...any) (domain.Session, error) {
@@ -137,14 +182,24 @@ func scanSession(row interface{ Scan(...any) error }, extra ...any) (domain.Sess
 		created, updated string
 		roots            string
 		promptAppend     string
+		mode             string
 	)
-	dest := []any{&id, &sess.Workspace, &sess.Provider, &sess.Model, &sess.Title, &created, &updated, &roots, &promptAppend}
+	dest := []any{&id, &sess.Workspace, &sess.Provider, &sess.Model, &sess.Title, &created, &updated, &roots, &promptAppend, &mode}
 	dest = append(dest, extra...)
 	if err := row.Scan(dest...); err != nil {
 		return domain.Session{}, err
 	}
 	sess.ID = domain.SessionID(id)
 	sess.PromptAppend = promptAppend
+	if mode != "" && mode != string(domain.ModeWork) {
+		// 库里只存合法值，但不认识的字符串要报错：静默降级成 work 会让
+		// 「为什么计划模式没生效」变成一个查不出来的谜。
+		parsed, err := domain.ParseSessionMode(mode)
+		if err != nil {
+			return domain.Session{}, fmt.Errorf("store: 会话 %s 的模式损坏: %w", id, err)
+		}
+		sess.Mode = parsed
+	}
 	if roots != "" {
 		if err := json.Unmarshal([]byte(roots), &sess.Roots); err != nil {
 			return domain.Session{}, fmt.Errorf("store: 会话 %s 的附加根损坏: %w", id, err)
@@ -214,7 +269,7 @@ func (s *Store) ListSessions(ctx context.Context) ([]domain.Session, error) {
 // waiting_approval 也算活跃：批准后马上就要落盘，正是最该提醒的时刻。
 func (s *Store) SessionsWithActiveTasks(ctx context.Context) ([]domain.Session, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT DISTINCT s.id, s.workspace, s.provider, s.model, s.title, s.created_at, s.updated_at, s.roots, s.prompt_append
+		`SELECT DISTINCT s.id, s.workspace, s.provider, s.model, s.title, s.created_at, s.updated_at, s.roots, s.prompt_append, s.mode
 		 FROM sessions s JOIN tasks t ON t.session_id = s.id
 		 WHERE t.status NOT IN ('completed', 'failed', 'canceled')
 		 ORDER BY s.created_at ASC, s.id ASC`)

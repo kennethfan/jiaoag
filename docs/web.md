@@ -45,6 +45,15 @@ jiaoag serve -config ~/.config/jiaoag/config.yaml   # 默认 127.0.0.1:8787
 思考会以灰色可折叠块显示：推理进行时展开，结束后收成 `⋯ 思考 #N（M 字）` 的
 `<details>`，点开看全文。它只用于展示，不会回填给模型。
 
+## 工作模式
+
+顶栏模型左侧会出现档位 chip（只在 `plan` / `code` 时显示，`work` 是默认档不占位置）。
+点一下按 work → code → plan → work 循环，与 TUI 的 `shift+tab` 同一顺序。
+
+档位是会话属性、落库，刷新页面或换客户端都保持。具体每档给模型哪些工具见
+[docs/tui.md](tui.md#工作模式plan--work--code)：`plan` 只装只读工具，`code` 工具同 work
+但提示要求直接动手，三者都不放宽审批。
+
 ## 写入审批
 
 和 TUI 共用同一套判定：默认 `agent.write_approval: workspace` 下，工作区与临时目录内的

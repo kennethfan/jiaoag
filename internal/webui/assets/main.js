@@ -7,7 +7,7 @@ import { Link } from './net.js';
 import {
   state, subscribe, notify, applyEvent, currentTab, tabById, upsertTab, removeTab, setTabTitle,
   resetView, push, noteBackground, setApproval, decisionLabel, statusLabel, humanTokens,
-  syncCurrentTab,
+  syncCurrentTab, modeLabel,
 } from './store.js';
 import {
   initUi, render, focusInput, readInput, setInput, openModal, closeModal, isModalOpen,
@@ -47,6 +47,7 @@ initUi({
   cancelTask,
   switchSession,
   resolveApproval,
+  cycleMode,
 });
 
 subscribe(scheduleRender);
@@ -141,6 +142,9 @@ function handleFrame(env) {
     case T.sessionUpdated:
       handleSessionUpdated(env.payload);
       break;
+    case T.sessionModeSet:
+      handleModeSet(env.payload);
+      break;
     case T.providerModelsResult:
       state.models = env.payload?.models || [];
       state.modelSource = env.payload?.source || '';
@@ -231,9 +235,10 @@ function adoptSession(p) {
     resetView();
   }
   state.currentId = p.id;
+  state.sessionMode = p.mode || '';
   state.project = p.project || null;
   state.roots = p.roots || [];
-  const t = upsertTab({ id: p.id, title: p.title || '', provider: p.provider || '', model: p.model || '', status: '' });
+  const t = upsertTab({ id: p.id, title: p.title || '', provider: p.provider || '', model: p.model || '', status: '', mode: p.mode || '' });
   if (t) {
     t.pending = 0;
     t.unread = 0;
@@ -292,13 +297,42 @@ function handleDeleted(id) {
   }
 }
 
+function handleModeSet(p) {
+  if (!p) return;
+  state.sessionMode = p.mode || '';
+  push({ kind: 'note', text: `模式已切换：${modeLabel(state.sessionMode)}` });
+  scheduleRender();
+}
+
+// cycleMode 与 TUI 的 shift+tab 同一顺序：work → code → plan → work。
+function cycleMode() {
+  if (!state.currentId) {
+    push({ kind: 'note', tone: 'err', text: '还没进入会话，稍后再试' });
+    scheduleRender();
+    return;
+  }
+  const cur = state.sessionMode || 'work';
+  const next = cur === 'code' ? 'plan' : cur === 'plan' ? 'work' : 'code';
+  state.sessionMode = next; // 先本地生效，回包/事件到达时再确认一次
+  link.send(T.sessionMode, { session_id: state.currentId, mode: next });
+  push({ kind: 'note', text: `模式：${modeLabel(next)}` });
+  scheduleRender();
+}
+
 function handleSessionUpdated(p) {
   const t = currentTab();
   if (t) {
     if (p.provider) t.provider = p.provider;
     if (p.model) t.model = p.model;
   }
-  push({ kind: 'note', text: `模型已切换：${p.model}` });
+  if (p.mode) {
+    state.sessionMode = p.mode;
+    if (t) t.mode = p.mode;
+    push({ kind: 'note', text: `模式已切换：${modeLabel(p.mode)}` });
+  } else {
+    push({ kind: 'note', text: `模型已切换：${p.model}` });
+  }
+  scheduleRender();
 }
 
 function syncTab() {
@@ -350,6 +384,7 @@ function switchSession(id) {
   if (t) {
     t.unread = 0;
     state.roots = [];
+    state.sessionMode = t.mode || '';
   }
   push({ kind: 'note', text: t?.title ? `切换到会话：${t.title}` : '切换到会话' });
   // 不退订旧会话：后台任务的徽标要继续更新（与 TUI 一致）。

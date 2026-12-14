@@ -87,6 +87,9 @@ type RuntimeEnv struct {
 	// Procs 登记后台进程（run_command background=true），按会话隔离。
 	// nil 表示宿主未启用后台命令，工具会明确报错而不是假装启动。
 	Procs *execpkg.ProcTable
+	// Mode 是会话的工作模式（plan / work / code）。工具集由宿主按它裁剪，
+	// 工具本身不读这个值；留在这里是为了让宿主装配时看得到来源。
+	Mode string
 }
 
 // NewRunCommand 返回带回正文的命令工具。

@@ -25,6 +25,7 @@ export function initUi(h) {
   $('btn-send').onclick = () => h.submitPrompt();
   $('btn-cancel').onclick = () => h.cancelTask();
   $('model-chip').onclick = () => h.openModels(false);
+  $('mode-chip').onclick = () => h.cycleMode();
   $('modal-close').onclick = () => closeModal();
   $('modal').onclick = (ev) => {
     if (ev.target === $('modal')) closeModal();
@@ -107,6 +108,11 @@ function tabMarker(t) {
 
 function renderHeader() {
   const t = currentTab();
+  // 模式标记只在档位不是 work 时出现：默认档不该占宽度。
+  const modeChip = $('mode-chip');
+  const mode = state.sessionMode || '';
+  modeChip.hidden = mode === '' || mode === 'work';
+  modeChip.textContent = mode === 'plan' ? '计划' : mode === 'code' ? '代码' : '';
   const chip = $('model-chip');
   if (t?.model) {
     chip.textContent = t.provider ? `${t.provider}/${t.model}` : t.model;

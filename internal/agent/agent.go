@@ -135,6 +135,9 @@ type Options struct {
 	// 传入）在工作区与临时目录内直接落盘，敏感路径与工作区之外仍审批；always
 	// 每次审批；off 从不审批。空串等价于 always——库的零值必须是安全的那一档。
 	WriteApproval string
+	// Mode 是会话工作模式（plan / work / code）。它只决定两件事：宿主给了
+	// 哪些工具（由调用方裁剪），以及这里追加哪一层提示。空串与 work 等价。
+	Mode string
 }
 
 // Agent 执行单个任务。多个任务可以并发使用同一个 Agent（无可变状态）。
@@ -654,6 +657,11 @@ func (a *Agent) system() (prompt.Result, error) {
 		"tools":     toolsSection(a.opts.Tools.Specs()),
 	}
 	layers := a.opts.SystemLayers
+	if layer, ok := modeLayer(a.opts.Mode); ok {
+		// 模式层紧贴内置核心：它约束的是「这一轮怎么工作」，比技能索引与
+		// 项目提示更靠前；但同样只能追加，不能覆盖安全边界。
+		layers = append(append([]prompt.Layer(nil), layers...), layer)
+	}
 	if index := a.opts.SkillsIndex; index != "" {
 		// 技能索引同样追加在核心之后：它只描述「有哪些技能可用」，
 		// 不能覆盖安全边界。
@@ -788,4 +796,30 @@ func (t *toolAccumulator) blocks() []llm.Block {
 		})
 	}
 	return out
+}
+
+// modeLayer 返回当前工作模式对应的提示层。work 不产生层——默认行为靠内置
+// 核心已经说清，多一层只会白付 token。
+func modeLayer(mode string) (prompt.Layer, bool) {
+	switch domain.SessionMode(mode) {
+	case domain.ModePlan:
+		return prompt.Layer{
+			Source: "host:mode",
+			Text: "## 当前模式：计划\n\n" +
+				"本会话处于计划模式：工具集里只有只读能力（读文件、检索、git 查询、技能正文），" +
+				"写入与执行命令的工具根本不在这轮清单里。\n\n" +
+				"请把工作停在「给出方案」：读相关代码、查清调用链，列出要改哪些文件、每处怎么改、" +
+				"以及改完如何验证。不要假装改动已经发生，也不要让用户自己去找位置。" +
+				"用户会切到工作或代码模式再让你动手。",
+		}, true
+	case domain.ModeCode:
+		return prompt.Layer{
+			Source: "host:mode",
+			Text: "## 当前模式：代码\n\n" +
+				"本会话处于代码模式：直接动手实现，少说多做。改完自己跑构建与测试验证，" +
+				"把结果如实报告（失败了就说失败原因），不要只描述打算怎么改。\n\n" +
+				"遇到必须由用户决定的产品取舍、或需要放宽权限才能继续时再停下来问。",
+		}, true
+	}
+	return prompt.Layer{}, false
 }

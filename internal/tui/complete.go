@@ -34,6 +34,7 @@ var commandHints = []commandHint{
 	{name: "/new", usage: "", desc: "新开一条会话（作为新标签，旧会话继续在后台跑）"},
 	{name: "/sessions", usage: "", desc: "会话列表：切换、改名、删除"},
 	{name: "/rename", usage: "[标题]", desc: "改当前会话标题（不带参数则填入输入行）"},
+	{name: "/mode", usage: "[档位]", desc: "工作模式：plan 只读 / work 默认 / code 动手"},
 	{name: "/prompt", usage: "[要求]", desc: "本会话的附加系统提示（不带参数看当前值）"},
 	{name: "/trust", usage: "", desc: "信任并加载项目级扩展（AGENTS.md / .jiaoag）"},
 	{name: "/untrust", usage: "", desc: "撤销信任，不再加载项目级扩展"},

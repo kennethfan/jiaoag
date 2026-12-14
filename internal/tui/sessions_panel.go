@@ -90,6 +90,7 @@ func (m *Model) switchSession(item protocol.SessionSummaryPayload) (tea.Model, t
 	// 打开成标签而不是「换掉当前会话」：有任务在跑的会话照样切过去看，
 	// 它在后台继续跑，标签上会显示进度。切换本身不退订旧会话。
 	m.openTab(item.ID, item.Title, item.Provider, item.Model)
+	m.setTabMode(item.ID, item.Mode)
 	if tab := m.currentTab(); tab != nil && tab.ID == item.ID {
 		tab.Status = ""
 	}

@@ -21,6 +21,8 @@ export const T = {
   sessionRenamed: 'session.renamed',
   sessionDelete: 'session.delete',
   sessionDeleted: 'session.deleted',
+  sessionMode: 'session.mode',
+  sessionModeSet: 'session.mode.set',
 
   providerModels: 'provider.models',
   providerModelsResult: 'provider.models.result',

@@ -13,6 +13,7 @@ export const state = {
   conn: 'connecting',
   connDetail: '',
 
+  sessionMode: '', // plan / work / code（空=work）
   tabs: [], // [{id,title,provider,model,status,pending,unread}]
   currentId: null,
 
@@ -65,17 +66,18 @@ export function tabById(id) {
   return state.tabs.find((t) => t.id === id) || null;
 }
 
-export function upsertTab({ id, title, provider, model, status }) {
+export function upsertTab({ id, title, provider, model, status, mode }) {
   if (!id) return null;
   let t = tabById(id);
   if (!t) {
-    t = { id, title: title || '', provider: provider || '', model: model || '', status: status || '', pending: 0, unread: 0 };
+    t = { id, title: title || '', provider: provider || '', model: model || '', status: status || '', mode: mode || '', pending: 0, unread: 0 };
     state.tabs.push(t);
   } else {
     if (title !== undefined) t.title = title;
     if (provider !== undefined) t.provider = provider;
     if (model !== undefined) t.model = model;
     if (status !== undefined) t.status = status;
+    if (mode !== undefined) t.mode = mode;
   }
   sortTabs();
   return t;
@@ -300,7 +302,13 @@ export function applyEvent(env) {
         if (body.provider) t.provider = body.provider;
         if (body.model) t.model = body.model;
       }
-      push({ kind: 'note', text: `模型已切换：${body.model}` });
+      if (body.mode) {
+        // 模式切换也走 session.updated：回放时才不会只剩模型一句话。
+        state.sessionMode = body.mode;
+        push({ kind: 'note', text: `模式已切换：${modeLabel(body.mode)}` });
+      } else {
+        push({ kind: 'note', text: `模型已切换：${body.model}` });
+      }
       break;
     }
     case E.error:
@@ -392,4 +400,11 @@ export function humanTokens(n) {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
   if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
   return String(n);
+}
+
+// modeLabel 是给界面看的中文名。空串按 work 处理。
+export function modeLabel(mode) {
+  if (mode === 'plan') return '计划';
+  if (mode === 'code') return '代码';
+  return '工作';
 }

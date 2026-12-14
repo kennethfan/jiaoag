@@ -52,6 +52,51 @@ func NewID(prefix string) (string, error) {
 	return prefix + "_" + hex.EncodeToString(buf[:]), nil
 }
 
+// SessionMode 是会话的工作模式：同一套权限，不同的工具集与提示语气。
+//
+//   - plan：只给只读工具，模型只能调查并给方案；
+//   - work：默认档，权限与工具都按配置来；
+//   - code：工具不变，提示要求直接动手实现并自测。
+//
+// 它不是权限放宽的手段：任何模式都不越过 perm 引擎与审批流。
+type SessionMode string
+
+const (
+	ModePlan SessionMode = "plan"
+	ModeWork SessionMode = "work"
+	ModeCode SessionMode = "code"
+)
+
+// ParseSessionMode 解析用户输入；空串按默认档 work 处理。
+func ParseSessionMode(raw string) (SessionMode, error) {
+	switch SessionMode(raw) {
+	case "", ModeWork:
+		return ModeWork, nil
+	case ModePlan:
+		return ModePlan, nil
+	case ModeCode:
+		return ModeCode, nil
+	}
+	return "", fmt.Errorf("未知的会话模式 %q（可用 plan / work / code）", raw)
+}
+
+// Valid 报告模式是否是已知档位。
+func (m SessionMode) Valid() bool {
+	_, err := ParseSessionMode(string(m))
+	return err == nil
+}
+
+// Label 是给界面看的中文名。
+func (m SessionMode) Label() string {
+	switch m {
+	case ModePlan:
+		return "计划"
+	case ModeCode:
+		return "代码"
+	}
+	return "工作"
+}
+
 // Session 是用户与某个工作区之间的一段连续工作。
 type Session struct {
 	ID        SessionID
@@ -64,8 +109,10 @@ type Session struct {
 	// PromptAppend 是本会话的附加系统提示（用户自己写的，只影响这一条会话）。
 	// 空串表示没有；它追加在项目级提示之后，不能覆盖内置安全边界。
 	PromptAppend string
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	// Mode 是会话的工作模式（plan / work / code，空表示 work）。
+	Mode      SessionMode
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 // SessionRoot 是会话挂载的只读附加根。

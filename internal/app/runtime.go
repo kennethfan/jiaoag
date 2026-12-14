@@ -219,6 +219,7 @@ func (a *App) newAgent(sess domain.Session, deps *RuntimeDeps, requested []strin
 		Limits:         deps.Limits,
 		OutputPath:     a.outputPath,
 		Procs:          deps.Procs,
+		Mode:           string(sess.Mode),
 	})
 	if err != nil {
 		return nil, "", "", err
@@ -258,6 +259,7 @@ func (a *App) newAgent(sess domain.Session, deps *RuntimeDeps, requested []strin
 		SessionPrompt:  sess.PromptAppend,
 		MaxRounds:      deps.MaxRounds,
 		WriteApproval:  deps.WriteApproval,
+		Mode:           string(sess.Mode),
 		ContextBudget:  deps.ContextBudget,
 		TokenRatio:     initialRatio,
 		OnTokenRatio: func(r float64) {

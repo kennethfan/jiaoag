@@ -164,10 +164,12 @@ type Model struct {
 	skillPanelRequested bool
 	sessionProvider     string
 	sessionModel        string
-	taskID              string
-	taskStatus          string
-	round               int
-	tokens              int
+	// sessionMode 是会话工作模式（plan / work / code，空=work）。
+	sessionMode string
+	taskID      string
+	taskStatus  string
+	round       int
+	tokens      int
 	// contextTokens/contextBudget 是最近一轮请求的上下文占用与预算（估算）。
 	// 供应商不回「还剩多少上下文」，只能用本地估算器：它按字符类别加权，
 	// 并用每轮 prompt_tokens 校准。
@@ -905,6 +907,8 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m.cycleTab(-1)
 	case "ctrl+w":
 		return m.closeCurrentTab()
+	case "shift+tab":
+		return m.cycleMode()
 	case "ctrl+q":
 		if len(m.queue) == 0 {
 			m.appendLine("队列为空：当前没有排队任务")
@@ -1059,6 +1063,17 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			return m, sendCmd(m.conn, protocol.TypeSessionManage, protocol.SessionManagePayload{
 				SessionID: m.sessionID,
 			})
+		}
+		// /mode [plan|work|code] 切换工作模式；不带参数显示当前档位与用法。
+		if text == "/mode" || strings.HasPrefix(text, "/mode ") {
+			name := strings.TrimSpace(strings.TrimPrefix(text, "/mode"))
+			m.input = ""
+			if name == "" {
+				m.appendLine("当前模式：" + modeLabel(m.sessionMode) +
+					"（/mode plan 计划 · /mode work 工作 · /mode code 代码，shift+tab 循环）")
+				return m, nil
+			}
+			return m.setMode(name)
 		}
 		// /prompt <要求> 设置本会话的附加系统提示；不带参数显示当前值，"-" 清空。
 		if text == "/prompt" || strings.HasPrefix(text, "/prompt ") {
@@ -1282,8 +1297,10 @@ func (m *Model) handleEnvelope(env protocol.Envelope) tea.Cmd {
 			m.sessionTitle = p.Title
 			m.sessionPrompt = p.PromptAppend
 			m.sessionProvider, m.sessionModel = p.Provider, p.Model
+			m.sessionMode = p.Mode
 			m.status = fmt.Sprintf("会话 %s · %s", p.ID, p.Workspace)
 			m.openTab(p.ID, p.Title, p.Provider, p.Model)
+			m.setTabMode(p.ID, p.Mode)
 			m.appendLine(sessionHeadline("已进入会话", p.Title))
 			if p.Model != "" {
 				m.appendLine("模型：" + modelLabel(p.Provider, p.Model))
@@ -1301,6 +1318,19 @@ func (m *Model) handleEnvelope(env protocol.Envelope) tea.Cmd {
 		var p protocol.SessionPayload
 		if err := env.Decode(&p); err == nil {
 			m.sessionProvider, m.sessionModel = p.Provider, p.Model
+			if p.Mode != "" {
+				m.sessionMode = p.Mode
+				m.setTabMode(p.ID, p.Mode)
+			}
+		}
+		return nil
+
+	case protocol.TypeSessionModeSet:
+		var p protocol.SessionPayload
+		if err := env.Decode(&p); err == nil {
+			m.sessionMode = p.Mode
+			m.setTabMode(p.ID, p.Mode)
+			m.appendLine("模式已切换：" + modeLabel(p.Mode))
 		}
 		return nil
 
@@ -1657,7 +1687,14 @@ func (m *Model) handleEvent(env protocol.Envelope) tea.Cmd {
 		var s domain.SessionUpdatedPayload
 		if err := json.Unmarshal(p.Payload, &s); err == nil {
 			m.sessionProvider, m.sessionModel = s.Provider, s.Model
-			m.appendLine("模型已切换：" + modelLabel(s.Provider, s.Model))
+			if s.Mode != "" {
+				// 模式切换也走 session.updated：回放时才不会只剩模型一句话。
+				m.sessionMode = s.Mode
+				m.setTabMode(m.sessionID, s.Mode)
+				m.appendLine("模式已切换：" + modeLabel(s.Mode))
+			} else {
+				m.appendLine("模型已切换：" + modelLabel(s.Provider, s.Model))
+			}
 		}
 	case string(domain.EventTaskQueued):
 		// 提问的唯一来源：实时提交与全量重放都靠这条事件重建用户可见的对话行。
@@ -2254,6 +2291,9 @@ func (m *Model) composerLines(width int, modal bool) []string {
 
 	// 框内底行：左「模型 · 状态 · 动作」，右「键位提示」。
 	left := make([]string, 0, 4)
+	if chip := m.modeChip(); chip != "" {
+		left = append(left, chip)
+	}
 	if m.sessionModel != "" {
 		left = append(left, s.paint(styleStrong, m.sessionModel))
 	}
@@ -2748,6 +2788,8 @@ func (m *Model) helpRows() [][2]string {
 		{"/new", "新开一条会话（作为新标签，旧会话继续在后台跑）"},
 		{"/sessions", "会话列表：切换、改名、删除"},
 		{"/rename", "改当前会话标题（不带参数则填入输入行）"},
+		{"/mode", "工作模式：plan 计划（只读）/ work 工作 / code 代码"},
+		{"shift+tab", "循环切换工作模式"},
 		{"/prompt", "设本会话的附加系统提示（不带参数看当前值，- 清空）"},
 		{"/trust", "信任并加载项目级扩展（AGENTS.md / .jiaoag）"},
 		{"/untrust", "撤销信任，不再加载项目级扩展"},
