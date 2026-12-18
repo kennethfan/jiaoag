@@ -2,6 +2,7 @@ package tui
 
 import (
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 
@@ -29,6 +30,12 @@ func eventEnvelope(t *testing.T, seq int64, kind domain.EventKind, payload any) 
 
 func newModel(t *testing.T) *Model {
 	t.Helper()
+	// 测试断言颜色与斑马纹，不该受跑测试的终端环境影响：CI 上 TERM 可能是
+	// dumb 或不带 256color，整帧无色会把颜色相关断言全部打成假失败。
+	if _, noColor := os.LookupEnv("NO_COLOR"); !noColor {
+		t.Setenv("TERM", "xterm-256color")
+		t.Setenv("COLORTERM", "truecolor")
+	}
 	m := New(Options{Workspace: t.TempDir()})
 	m.sessionID = "ses_1"
 	m.taskID = "tsk_1"
