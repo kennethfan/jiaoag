@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -78,8 +79,14 @@ func TestWriteFileAcceptsAbsolutePathInsideWorkspace(t *testing.T) {
 
 func TestWriteFileRejectsAbsolutePathOutsideWritable(t *testing.T) {
 	ws, roots := rootsFixture(t)
+	// 必须是当前平台认可的绝对路径：Windows 上 "/no-such-place/…" 没有盘符，
+	// 会被当成工作区内的相对路径（这是合法行为），测不出「根外拒绝」。
+	outside := "/no-such-place/outside/a.go"
+	if runtime.GOOS == "windows" {
+		outside = `C:\no-such-place\outside\a.go`
+	}
 	_, err := prepareTool(t, tools.NewWriteFileWithRoots(ws, roots),
-		map[string]any{"path": "/no-such-place/outside/a.go", "content": "x\n"})
+		map[string]any{"path": outside, "content": "x\n"})
 	if err == nil {
 		t.Fatal("根外绝对路径应被拒")
 	}

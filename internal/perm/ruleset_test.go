@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -390,7 +391,7 @@ func TestGrepAndRgAreReadOnlyWhitelisted(t *testing.T) {
 	// 那种写法请用内置 grep 工具（它不经 shell）。
 	denied := [][]string{
 		{"grep", "-f", "patterns.txt"},        // 从文件读 pattern
-		{"grep", "-rn", "x", "/etc"},          // 越出工作区
+		{"grep", "-rn", "x", outsideDir()},    // 越出工作区
 		{"rg", "--pre", "sh -c id", "x"},      // 执行任意命令
 		{"rg", "-z", "x"},                     // 调外部解压程序
 		{"rg", "-r", "replacement", "x", "."}, // 替换内容
@@ -401,4 +402,14 @@ func TestGrepAndRgAreReadOnlyWhitelisted(t *testing.T) {
 			t.Fatalf("%v 不该自动放行", argv)
 		}
 	}
+}
+
+// outsideDir 返回一个当前平台的绝对路径，且一定在工作区之外。
+// Windows 上 "/etc" 不是绝对路径（没有盘符），会被当成工作区内的相对路径放行；
+// 所以测试必须用带盘符的路径。
+func outsideDir() string {
+	if runtime.GOOS == "windows" {
+		return `C:\Windows\System32`
+	}
+	return "/etc"
 }
