@@ -38,6 +38,7 @@ const (
 	TypeSessionPrompted     = "session.prompted"      // S→C
 	TypeSessionMode         = "session.mode"          // C→S，切换 plan/work/code
 	TypeSessionModeSet      = "session.mode.set"      // S→C
+	TypeSessionShare        = "session.share"         // C→S，只读共享开关（同工作区可见）
 	TypeSessionDelete       = "session.delete"        // C→S
 	TypeSessionDeleted      = "session.deleted"       // S→C
 	TypeProviderModels      = "provider.models"       // C→S：列出该会话供应商的可用模型
@@ -187,6 +188,13 @@ type SessionPromptPayload struct {
 	Text      string `json:"text"`
 }
 
+// SessionSharePayload 设置会话的只读共享开关（ADR-0070）。
+// 只有会话所有者可调用；回执用 session.updated 帧。
+type SessionSharePayload struct {
+	SessionID string `json:"session_id"`
+	Shared    bool   `json:"shared"`
+}
+
 // SessionModePayload 切换会话的工作模式（ADR-0068）。
 //
 // Mode 取 plan / work / code；空串按 work 处理，非法值由服务端拒绝。
@@ -223,6 +231,10 @@ type SessionPayload struct {
 	Title     string               `json:"title,omitempty"`
 	// Mode 是会话工作模式（plan / work / code）；空表示 work。
 	Mode string `json:"mode,omitempty"`
+	// Owner 是创建会话的用户显示名（空 = 未绑定用户的旧会话）。
+	Owner string `json:"owner,omitempty"`
+	// Shared 为真表示会话已对同工作区成员只读共享。
+	Shared bool `json:"shared,omitempty"`
 	// PromptAppend 是本会话的附加系统提示（用户自己写的，只影响这一条会话）。
 	PromptAppend string `json:"prompt_append,omitempty"`
 	CreatedAt    int64  `json:"created_at,omitempty"`
@@ -286,6 +298,9 @@ type SessionSummaryPayload struct {
 	Model     string `json:"model,omitempty"`
 	// Mode 是会话工作模式（plan / work / code）；空表示 work。
 	Mode string `json:"mode,omitempty"`
+	// Owner 是创建会话的用户显示名；Shared 表示只读共享（他人只读可见）。
+	Owner  string `json:"owner,omitempty"`
+	Shared bool   `json:"shared,omitempty"`
 	// Tasks 是任务总数，ActiveTasks 是其中未终态的（queued/running/waiting_approval）。
 	// 有活动任务的会话既不能切走也不能删：切走会让审批面板错位，删掉会把
 	// 还在跑的 goroutine 甩在后面。

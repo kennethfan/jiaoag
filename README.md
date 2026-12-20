@@ -334,6 +334,7 @@ make demo-mcp
 | v2.90 | `/usage` 面板：本会话任务数、输入/输出 token、花费与按模型拆分（本地累计，不请求服务端） | ✅ |
 | v2.92 | 工作模式：`/mode plan\|work\|code`（`shift+tab` 循环），计划模式结构性摘掉写入与命令工具，档位落库并进系统提示（ADR-0068） | ✅ |
 | v2.93 | 每用户令牌与角色：`server.tokens[]` 加 `user`/`role`（admin/member/viewer），`Principal` 贯穿契约层，hello 回身份（ADR-0069） | ✅ |
+| v2.94 | 会话只读共享：默认私有，`/share` 后同工作区成员只读订阅事件；非所有者写命令 forbidden，撤回共享断开旁观者（ADR-0070） | ✅ |
 
 ## 安全边界
 

@@ -28,6 +28,9 @@ type sessionTab struct {
 	Model    string
 	// Mode 是会话工作模式（plan / work / code）；空表示 work。
 	Mode string
+	// Shared / Owner：只读共享开关与创建者（来自会话摘要）。
+	Shared bool
+	Owner  string
 }
 
 // tabIndex 返回会话所在标签的下标，没打开时返回 -1。
@@ -81,6 +84,10 @@ func (m *Model) syncCurrentTab() {
 		t.Model = m.sessionModel
 	}
 	t.Mode = m.sessionMode
+	t.Shared = m.sessionShared
+	if m.sessionOwner != "" {
+		t.Owner = m.sessionOwner
+	}
 	t.Status = m.taskStatus
 }
 
@@ -88,6 +95,16 @@ func (m *Model) syncCurrentTab() {
 func (m *Model) setTabMode(id, mode string) {
 	if i := m.tabIndex(id); i >= 0 {
 		m.tabs[i].Mode = mode
+	}
+}
+
+// setTabShare 记录会话的共享开关与所有者（切换标签时据此判断是否只读）。
+func (m *Model) setTabShare(id string, shared bool, owner string) {
+	if i := m.tabIndex(id); i >= 0 {
+		m.tabs[i].Shared = shared
+		if owner != "" {
+			m.tabs[i].Owner = owner
+		}
 	}
 }
 
@@ -125,6 +142,7 @@ func (m *Model) activateTab(id, oldID string) (tea.Model, tea.Cmd) {
 	m.sessionID = id
 	m.sessionTitle, m.sessionProvider, m.sessionModel = t.Title, t.Provider, t.Model
 	m.sessionMode = t.Mode
+	m.sessionOwner, m.sessionShared = t.Owner, t.Shared
 	m.taskStatus = t.Status
 	t.Unread = 0
 	m.appendLine(sessionHeadline("切换到会话", t.Title))
@@ -325,6 +343,8 @@ func (m *Model) restoreWorkspaceSessions(sessions []protocol.SessionSummaryPaylo
 		t := m.openTab(s.ID, s.Title, s.Provider, s.Model)
 		if t != nil {
 			t.Mode = s.Mode
+			t.Shared = s.Shared
+			t.Owner = s.Owner
 		}
 		if t != nil && s.ActiveTasks > 0 {
 			t.Status = string(domain.TaskRunning)
@@ -335,6 +355,7 @@ func (m *Model) restoreWorkspaceSessions(sessions []protocol.SessionSummaryPaylo
 	m.sessionTitle = cur.Title
 	m.sessionProvider, m.sessionModel = cur.Provider, cur.Model
 	m.sessionMode = cur.Mode
+	m.sessionShared, m.sessionOwner = cur.Shared, cur.Owner
 	m.taskStatus = ""
 	if cur.ActiveTasks > 0 {
 		m.taskStatus = string(domain.TaskRunning)

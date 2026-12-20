@@ -39,10 +39,10 @@ func (s *Store) CreateSession(ctx context.Context, sess domain.Session, events [
 		mode = string(domain.ModeWork)
 	}
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO sessions(id, workspace, provider, model, title, created_at, updated_at, roots, mode)
-		 VALUES(?,?,?,?,?,?,?,?,?)`,
+		`INSERT INTO sessions(id, workspace, provider, model, title, created_at, updated_at, roots, mode, owner, shared)
+		 VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
 		string(sess.ID), sess.Workspace, sess.Provider, sess.Model, sess.Title,
-		ts(sess.CreatedAt), ts(sess.UpdatedAt), roots, mode); err != nil {
+		ts(sess.CreatedAt), ts(sess.UpdatedAt), roots, mode, sess.Owner, boolInt(sess.Shared)); err != nil {
 		return nil, fmt.Errorf("store: 写入会话 %s: %w", sess.ID, err)
 	}
 
@@ -81,6 +81,43 @@ func (s *Store) SetSessionMode(ctx context.Context, sess domain.Session, events 
 	res, err := tx.ExecContext(ctx,
 		`UPDATE sessions SET mode=?, updated_at=? WHERE id=?`,
 		mode, ts(sess.UpdatedAt), string(sess.ID))
+	if err != nil {
+		return nil, fmt.Errorf("store: 更新会话 %s: %w", sess.ID, err)
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return nil, fmt.Errorf("store: 会话 %s: %w", sess.ID, domain.ErrNotFound)
+	}
+
+	stored, err := appendEventsTx(ctx, tx, sess.ID, events)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return stored, nil
+}
+
+// SetSessionShared 只更新只读共享开关与 updated_at，其余字段不动。
+func (s *Store) SetSessionShared(ctx context.Context, sess domain.Session, events []domain.Event) ([]domain.Event, error) {
+	if !sess.ID.Valid() {
+		return nil, fmt.Errorf("store: 会话 id 为空")
+	}
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("store: 开始事务: %w", err)
+	}
+	defer tx.Rollback()
+
+	if sess.UpdatedAt.IsZero() {
+		sess.UpdatedAt = domain.Now()
+	}
+	res, err := tx.ExecContext(ctx,
+		`UPDATE sessions SET shared=?, updated_at=? WHERE id=?`,
+		boolInt(sess.Shared), ts(sess.UpdatedAt), string(sess.ID))
 	if err != nil {
 		return nil, fmt.Errorf("store: 更新会话 %s: %w", sess.ID, err)
 	}
@@ -172,7 +209,7 @@ func (s *Store) SetSessionPrompt(ctx context.Context, sess domain.Session, event
 	return stored, nil
 }
 
-const sessionColumns = `id, workspace, provider, model, title, created_at, updated_at, roots, prompt_append, mode`
+const sessionColumns = `id, workspace, provider, model, title, created_at, updated_at, roots, prompt_append, mode, owner, shared`
 
 // scanSession 扫描一行会话，extra 用于同一行里附加的统计列（会话管理面板）。
 func scanSession(row interface{ Scan(...any) error }, extra ...any) (domain.Session, error) {
@@ -183,14 +220,18 @@ func scanSession(row interface{ Scan(...any) error }, extra ...any) (domain.Sess
 		roots            string
 		promptAppend     string
 		mode             string
+		owner            string
+		shared           int
 	)
-	dest := []any{&id, &sess.Workspace, &sess.Provider, &sess.Model, &sess.Title, &created, &updated, &roots, &promptAppend, &mode}
+	dest := []any{&id, &sess.Workspace, &sess.Provider, &sess.Model, &sess.Title, &created, &updated, &roots, &promptAppend, &mode, &owner, &shared}
 	dest = append(dest, extra...)
 	if err := row.Scan(dest...); err != nil {
 		return domain.Session{}, err
 	}
 	sess.ID = domain.SessionID(id)
 	sess.PromptAppend = promptAppend
+	sess.Owner = owner
+	sess.Shared = shared != 0
 	if mode != "" && mode != string(domain.ModeWork) {
 		// 库里只存合法值，但不认识的字符串要报错：静默降级成 work 会让
 		// 「为什么计划模式没生效」变成一个查不出来的谜。
@@ -269,7 +310,7 @@ func (s *Store) ListSessions(ctx context.Context) ([]domain.Session, error) {
 // waiting_approval 也算活跃：批准后马上就要落盘，正是最该提醒的时刻。
 func (s *Store) SessionsWithActiveTasks(ctx context.Context) ([]domain.Session, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT DISTINCT s.id, s.workspace, s.provider, s.model, s.title, s.created_at, s.updated_at, s.roots, s.prompt_append, s.mode
+		`SELECT DISTINCT s.id, s.workspace, s.provider, s.model, s.title, s.created_at, s.updated_at, s.roots, s.prompt_append, s.mode, s.owner, s.shared
 		 FROM sessions s JOIN tasks t ON t.session_id = s.id
 		 WHERE t.status NOT IN ('completed', 'failed', 'canceled')
 		 ORDER BY s.created_at ASC, s.id ASC`)

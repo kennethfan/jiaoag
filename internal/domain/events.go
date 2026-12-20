@@ -121,6 +121,9 @@ type SessionCreatedPayload struct {
 	Title     string        `json:"title,omitempty"`
 	// Mode 是会话的工作模式（plan / work / code）；空表示 work。
 	Mode string `json:"mode,omitempty"`
+	// Owner 是创建会话的用户显示名（空 = 旧会话）；Shared 是只读共享开关。
+	Owner  string `json:"owner,omitempty"`
+	Shared bool   `json:"shared,omitempty"`
 	// SharedWorkspace 列出同一工作区里还有 queued/running 任务的其它会话。
 	// 只做提示：两个会话各改各的文件没问题，命令与构建会互踩。
 	SharedWorkspace []string `json:"shared_workspace,omitempty"`
@@ -132,6 +135,8 @@ type SessionUpdatedPayload struct {
 	Model    string `json:"model"`
 	// Mode 是切换后的工作模式（plan / work / code）；空表示这次没改模式。
 	Mode string `json:"mode,omitempty"`
+	// Shared 仅在共享开关变更时出现（指针用于区分「没改」与「取消共享=false」）。
+	Shared *bool `json:"shared,omitempty"`
 }
 
 // SessionPromptedPayload 记录会话附加提示的变更；空串表示清掉。

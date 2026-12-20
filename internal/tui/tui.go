@@ -169,10 +169,14 @@ type Model struct {
 	sessionModel        string
 	// sessionMode 是会话工作模式（plan / work / code，空=work）。
 	sessionMode string
-	taskID      string
-	taskStatus  string
-	round       int
-	tokens      int
+	// sessionOwner / sessionShared 描述这条会话归谁、是否对同工作区只读共享。
+	// 共享会话对非所有者只读：输入与审批裁决都被挡在客户端（服务端同样会拒）。
+	sessionOwner  string
+	sessionShared bool
+	taskID        string
+	taskStatus    string
+	round         int
+	tokens        int
 	// contextTokens/contextBudget 是最近一轮请求的上下文占用与预算（估算）。
 	// 供应商不回「还剩多少上下文」，只能用本地估算器：它按字符类别加权，
 	// 并用每轮 prompt_tokens 校准。
@@ -962,6 +966,11 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.input = ""
 			return m.requestQuit()
 		}
+		// 共享给别人的会话对自己也是只读的（当前用户不是所有者）：输入框不发请求。
+		if m.readOnlyView() && !strings.HasPrefix(text, "/") {
+			m.appendLine("⚠ 只读查看：共享会话不能提交任务；需要操作请让所有者切回账号或开自己的会话")
+			return m, nil
+		}
 		if m.sessionID == "" {
 			// 静默丢弃最让人困惑：至少说一句「还没连上」，输入保留方便重试。
 			m.appendLine("⚠ 尚未建立会话（正在连接），稍后再提交")
@@ -1079,6 +1088,27 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			return m.setMode(name)
+		}
+		// /share 把当前会话只读共享给同工作区成员；/unshare 撤回。
+		if text == "/share" || text == "/unshare" {
+			m.input = ""
+			if m.sessionID == "" {
+				m.appendLine("⚠ 尚未建立会话（正在连接），稍后再共享")
+				return m, nil
+			}
+			shared := text == "/share"
+			if m.sessionShared == shared {
+				if shared {
+					m.appendLine("当前会话已经处于共享状态")
+				} else {
+					m.appendLine("当前会话没有共享")
+				}
+				return m, nil
+			}
+			return m, sendCmd(m.conn, protocol.TypeSessionShare, protocol.SessionSharePayload{
+				SessionID: m.sessionID,
+				Shared:    shared,
+			})
 		}
 		// /prompt <要求> 设置本会话的附加系统提示；不带参数显示当前值，"-" 清空。
 		if text == "/prompt" || strings.HasPrefix(text, "/prompt ") {
@@ -1303,9 +1333,11 @@ func (m *Model) handleEnvelope(env protocol.Envelope) tea.Cmd {
 			m.sessionPrompt = p.PromptAppend
 			m.sessionProvider, m.sessionModel = p.Provider, p.Model
 			m.sessionMode = p.Mode
+			m.sessionOwner, m.sessionShared = p.Owner, p.Shared
 			m.status = fmt.Sprintf("会话 %s · %s", p.ID, p.Workspace)
 			m.openTab(p.ID, p.Title, p.Provider, p.Model)
 			m.setTabMode(p.ID, p.Mode)
+			m.setTabShare(p.ID, p.Shared, p.Owner)
 			m.appendLine(sessionHeadline("已进入会话", p.Title))
 			if p.Model != "" {
 				m.appendLine("模型：" + modelLabel(p.Provider, p.Model))
@@ -1327,6 +1359,17 @@ func (m *Model) handleEnvelope(env protocol.Envelope) tea.Cmd {
 				m.sessionMode = p.Mode
 				m.setTabMode(p.ID, p.Mode)
 			}
+			// 共享开关回执也走 session.updated：只在真的变了时说一声（模型切换
+			// 也会回这一帧，不能每次都打印共享）。
+			if p.Shared != m.sessionShared {
+				if p.Shared {
+					m.appendLine("会话已共享：同工作区成员只读可见（/unshare 撤回）")
+				} else {
+					m.appendLine("已取消共享")
+				}
+			}
+			m.sessionOwner, m.sessionShared = p.Owner, p.Shared
+			m.setTabShare(p.ID, p.Shared, p.Owner)
 		}
 		return nil
 
@@ -1692,12 +1735,28 @@ func (m *Model) handleEvent(env protocol.Envelope) tea.Cmd {
 		var s domain.SessionUpdatedPayload
 		if err := json.Unmarshal(p.Payload, &s); err == nil {
 			m.sessionProvider, m.sessionModel = s.Provider, s.Model
+			printed := false
 			if s.Mode != "" {
 				// 模式切换也走 session.updated：回放时才不会只剩模型一句话。
 				m.sessionMode = s.Mode
 				m.setTabMode(m.sessionID, s.Mode)
 				m.appendLine("模式已切换：" + modeLabel(s.Mode))
-			} else {
+				printed = true
+			}
+			if s.Shared != nil {
+				old := m.sessionShared
+				m.sessionShared = *s.Shared
+				m.setTabShare(m.sessionID, *s.Shared, m.sessionOwner)
+				if old != *s.Shared {
+					if *s.Shared {
+						m.appendLine("会话已共享：同工作区成员只读可见（/unshare 撤回）")
+					} else {
+						m.appendLine("已取消共享")
+					}
+				}
+				printed = true
+			}
+			if !printed {
 				m.appendLine("模型已切换：" + modelLabel(s.Provider, s.Model))
 			}
 		}
@@ -2278,6 +2337,8 @@ func (m *Model) composerLines(width int, modal bool) []string {
 	if modal {
 		// 面板占住输入位置：这里给一句说明，而不是留一条看不懂的空白。
 		text = "面板打开中，esc 返回"
+	} else if m.readOnlyView() {
+		text = "只读查看（共享会话）：不能提交任务或裁决审批"
 	}
 	rows := wrapStyled(text, inner-2)
 	if len(rows) == 0 {
@@ -2288,7 +2349,7 @@ func (m *Model) composerLines(width int, modal bool) []string {
 	}
 	for i, chunk := range rows {
 		body := "  " + chunk
-		if i == len(rows)-1 && !modal && m.sessionID != "" {
+		if i == len(rows)-1 && !modal && m.sessionID != "" && !m.readOnlyView() {
 			body += s.paint(styleAccent, "▏")
 		}
 		lines = append(lines, m.composerRow(body, width))
@@ -2798,6 +2859,7 @@ func (m *Model) helpRows() [][2]string {
 		{"/sessions", "会话列表：切换、改名、删除"},
 		{"/rename", "改当前会话标题（不带参数则填入输入行）"},
 		{"/mode", "工作模式：plan 计划（只读）/ work 工作 / code 代码"},
+		{"/share /unshare", "把当前会话只读共享给同工作区成员 / 撤回共享"},
 		{"shift+tab", "循环切换工作模式"},
 		{"/prompt", "设本会话的附加系统提示（不带参数看当前值，- 清空）"},
 		{"/trust", "信任并加载项目级扩展（AGENTS.md / .jiaoag）"},
@@ -2982,6 +3044,14 @@ func (m *Model) cancelable() bool {
 // 误把 y/n 打进对话框会很危险。esc 也不退出——按错一次就丢掉整个会话
 // 太贵了，要退出请用 ctrl+c。
 func (m *Model) handleApprovalKey(key string) (tea.Model, tea.Cmd) {
+	// 共享会话只读：看得到审批内容，但只有所有者能裁决（服务端同样会拒）。
+	if m.readOnlyView() {
+		switch key {
+		case "y", "a", "n", "enter", "v", "tab", "shift+tab":
+			m.appendLine("⚠ 只读查看：审批只能由会话所有者裁决")
+			return m, nil
+		}
+	}
 	v := m.approval
 	if v.selectMode {
 		return m.handleHunkKey(key)
@@ -3144,6 +3214,9 @@ func approvalDecision(focus int) domain.Decision {
 // 有效，所以按钮上保留字母，老习惯不用改。
 func (m *Model) renderApprovalButtons(v *approvalView) string {
 	s := m.styler
+	if m.readOnlyView() {
+		return s.paint(styleMuted, "只读查看（共享会话）：审批只能由所有者裁决")
+	}
 	buttons := []struct {
 		label string
 		kind  style
@@ -3638,4 +3711,12 @@ func errText(err error) string {
 		return "未知错误"
 	}
 	return err.Error()
+}
+
+// readOnlyView 报告当前用户是在只读围观别人的共享会话。
+//
+// 条件是：会话共享、有明确所有者、且所有者不是当前用户。未绑定用户的旧会话
+// （owner 为空）按旧行为由任何可写调用者操作，不算只读。
+func (m *Model) readOnlyView() bool {
+	return m.sessionShared && m.sessionOwner != "" && m.sessionOwner != m.user
 }

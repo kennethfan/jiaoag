@@ -108,6 +108,13 @@ func (t *localTransport) Send(env protocol.Envelope) error {
 			out, err = t.svc.SessionRename(ctx, t.pr, p)
 			err = t.finish(err, protocol.TypeSessionRenamed, out, out.ID)
 		}
+	case protocol.TypeSessionShare:
+		var p protocol.SessionSharePayload
+		if err = env.Decode(&p); err == nil {
+			var out protocol.SessionPayload
+			out, err = t.svc.SessionShare(ctx, t.pr, p)
+			err = t.finish(err, protocol.TypeSessionUpdated, out, out.ID)
+		}
 	case protocol.TypeSessionMode:
 		var p protocol.SessionModePayload
 		if err = env.Decode(&p); err == nil {
@@ -299,7 +306,7 @@ func (t *localTransport) subscribe(ctx context.Context, env protocol.Envelope) e
 		return t.pushError(err)
 	}
 	subCtx, cancel := context.WithCancel(ctx)
-	ch, subCancel, err := t.streams.Subscribe(subCtx, p)
+	ch, subCancel, err := t.streams.Subscribe(subCtx, t.pr, p)
 	if err != nil {
 		cancel()
 		return t.pushError(err)

@@ -107,7 +107,7 @@ func TestOpenServesSessionsWithoutNetwork(t *testing.T) {
 		t.Fatalf("会话清单不对: %+v", list.Sessions)
 	}
 
-	frames, cancel, err := stack.Streams.Subscribe(ctx, protocol.EventSubscribePayload{SessionID: sess.ID, FromSeq: 0})
+	frames, cancel, err := stack.Streams.Subscribe(ctx, rpc.Owner(), protocol.EventSubscribePayload{SessionID: sess.ID, FromSeq: 0})
 	if err != nil {
 		t.Fatalf("Subscribe: %v", err)
 	}

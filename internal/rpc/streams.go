@@ -38,7 +38,7 @@ func NewStreams(a *app.App, log *slog.Logger) *Streams {
 
 // Subscribe 返回一个只读通道与取消函数。通道关闭表示订阅结束；
 // 积压溢出时通道里会先出现一条错误帧再关闭。
-func (s *Streams) Subscribe(ctx context.Context, in protocol.EventSubscribePayload) (<-chan protocol.Envelope, func(), error) {
+func (s *Streams) Subscribe(ctx context.Context, p Principal, in protocol.EventSubscribePayload) (<-chan protocol.Envelope, func(), error) {
 	if s.app == nil {
 		return nil, nil, &Error{Code: protocol.CodeUnsupported, Message: "服务端尚未接入会话存储"}
 	}
@@ -46,12 +46,18 @@ func (s *Streams) Subscribe(ctx context.Context, in protocol.EventSubscribePaylo
 	if !sessionID.Valid() {
 		return nil, nil, badRequest("event.subscribe 缺少 session_id")
 	}
-	if _, err := s.app.GetSession(ctx, sessionID); err != nil {
+	sess, err := s.app.GetSession(ctx, sessionID)
+	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
 			return nil, nil, notFound(err)
 		}
 		return nil, nil, internal(err)
 	}
+	// 默认私有：只有所有者或已共享的会话能被订阅（共享会话对成员只读可见）。
+	if !canReadSession(sess, p) {
+		return nil, nil, &Error{Code: protocol.CodeForbidden, Message: "这个会话没有共享给你（默认私有）"}
+	}
+	sharedOnly := !sessionOwnerMatches(sess, p)
 	if in.FromSeq < 0 {
 		return nil, nil, badRequest("from_seq 不能为负数")
 	}
@@ -59,12 +65,12 @@ func (s *Streams) Subscribe(ctx context.Context, in protocol.EventSubscribePaylo
 	subCtx, cancel := context.WithCancel(ctx)
 	sub := s.app.Hub().Subscribe(sessionID)
 	out := make(chan protocol.Envelope, streamBuffer)
-	go s.run(subCtx, out, sub, sessionID, domain.Seq(in.FromSeq), in.Batch)
+	go s.run(subCtx, out, sub, sessionID, domain.Seq(in.FromSeq), in.Batch, sharedOnly)
 	return out, cancel, nil
 }
 
 func (s *Streams) run(ctx context.Context, out chan<- protocol.Envelope, sub *event.Subscription,
-	sessionID domain.SessionID, from domain.Seq, batching bool) {
+	sessionID domain.SessionID, from domain.Seq, batching bool, sharedOnly bool) {
 	defer sub.Close()
 	defer close(out)
 
@@ -133,6 +139,10 @@ func (s *Streams) run(ctx context.Context, out chan<- protocol.Envelope, sub *ev
 			if ev.Seq != 0 && ev.Seq <= sent {
 				continue
 			}
+			if sharedOnly && sessionUnshared(ev) {
+				s.pushError(ctx, out, protocol.CodeForbidden, "会话已取消共享")
+				return
+			}
 			if !pushEvent(ctx, out, ev) {
 				return
 			}
@@ -157,7 +167,7 @@ live:
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if !s.tail(ctx, out, sessionID, &sent) {
+			if !s.tail(ctx, out, sessionID, &sent, sharedOnly) {
 				return
 			}
 		case <-sub.Overflow():
@@ -171,6 +181,10 @@ live:
 			if ev.Seq != 0 && ev.Seq <= sent {
 				continue
 			}
+			if sharedOnly && sessionUnshared(ev) {
+				s.pushError(ctx, out, protocol.CodeForbidden, "会话已取消共享")
+				return
+			}
 			if !pushEvent(ctx, out, ev) {
 				return
 			}
@@ -181,12 +195,25 @@ live:
 	}
 }
 
+// sessionUnshared 报告一条事件是否是「取消共享」通知（session.updated 带
+// shared=false）。只读旁观者的订阅据此结束（ADR-0070）。
+func sessionUnshared(ev domain.Event) bool {
+	if ev.Type != domain.EventSessionUpdated {
+		return false
+	}
+	var p domain.SessionUpdatedPayload
+	if err := ev.Decode(&p); err != nil || p.Shared == nil {
+		return false
+	}
+	return !*p.Shared
+}
+
 // tail 把事件库里 sent 之后的新事件补发出去。返回 false 表示订阅应当结束。
 //
 // 只按 seq 去重：本地已推送过的事件在这里会被跳过（seq<=sent）；反过来，若
 // 补拉先拿到某条事件，本地 hub 随后送达的同一 seq 也会被丢弃。
 func (s *Streams) tail(ctx context.Context, out chan<- protocol.Envelope,
-	sessionID domain.SessionID, sent *domain.Seq) bool {
+	sessionID domain.SessionID, sent *domain.Seq, sharedOnly bool) bool {
 	for {
 		batch, err := s.app.Replay(ctx, sessionID, *sent, replayBatch)
 		if err != nil {
@@ -199,6 +226,10 @@ func (s *Streams) tail(ctx context.Context, out chan<- protocol.Envelope,
 		for _, ev := range batch {
 			if ev.Seq != 0 && ev.Seq <= *sent {
 				continue
+			}
+			if sharedOnly && sessionUnshared(ev) {
+				s.pushError(ctx, out, protocol.CodeForbidden, "会话已取消共享")
+				return false
 			}
 			if !pushEvent(ctx, out, ev) {
 				return false

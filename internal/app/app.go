@@ -296,6 +296,38 @@ func (a *App) SetSessionMode(ctx context.Context, id domain.SessionID, raw strin
 	return sess, nil
 }
 
+// SetSessionShared 设置会话的只读共享开关（/share、/unshare）。
+//
+// 共享只给「同工作区成员只读查看」的权限，不转移控制权；所有者校验在契约层做，
+// 这里只管落库与事件。同一值重复设置是幂等的，不写事件。
+func (a *App) SetSessionShared(ctx context.Context, id domain.SessionID, shared bool) (domain.Session, error) {
+	if a.closedNow() {
+		return domain.Session{}, ErrAppClosed
+	}
+	sess, err := a.store.GetSession(ctx, id)
+	if err != nil {
+		return domain.Session{}, err
+	}
+	if sess.Shared == shared {
+		return sess, nil
+	}
+	sess.Shared = shared
+	sess.UpdatedAt = domain.Now()
+
+	flag := shared
+	ev, err := domain.NewEvent(domain.EventSessionUpdated, sess.ID, "",
+		domain.SessionUpdatedPayload{Provider: sess.Provider, Model: sess.Model, Shared: &flag})
+	if err != nil {
+		return domain.Session{}, err
+	}
+	if err := a.commit(func() ([]domain.Event, error) {
+		return a.store.SetSessionShared(ctx, sess, []domain.Event{ev})
+	}); err != nil {
+		return domain.Session{}, err
+	}
+	return sess, nil
+}
+
 // maxSessionPromptRunes 限制会话附加提示的长度。
 //
 // 它是常驻系统提示的一部分，每次请求都要付 token；给到 4k 字已经足够写清
@@ -413,7 +445,14 @@ func (a *App) DeleteSession(ctx context.Context, id domain.SessionID) error {
 }
 
 // CreateSession 创建工作区会话，并写入 session.created。
+// CreateSession 建一条没有所有者信息的会话（兼容入口：旧调用方与本地 owner
+// 不需要传用户）；需要记录创建者的调用方用 CreateSessionOwned。
 func (a *App) CreateSession(ctx context.Context, workspacePath, provider, model, title string, roots ...domain.SessionRoot) (domain.Session, error) {
+	return a.CreateSessionOwned(ctx, "", workspacePath, provider, model, title, roots...)
+}
+
+// CreateSessionOwned 建会话并记下所有者（用户显示名，空表示未绑定用户）。
+func (a *App) CreateSessionOwned(ctx context.Context, owner, workspacePath, provider, model, title string, roots ...domain.SessionRoot) (domain.Session, error) {
 	// 关闭之后 store 马上就要关：这里直接拒绝，不让调用方拿 sqlite 的
 	// 「数据库已关闭」当成业务错误。
 	if a.closedNow() {
@@ -445,6 +484,7 @@ func (a *App) CreateSession(ctx context.Context, workspacePath, provider, model,
 		Provider:  strings.TrimSpace(provider),
 		Model:     strings.TrimSpace(model),
 		Title:     strings.TrimSpace(title),
+		Owner:     strings.TrimSpace(owner),
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
@@ -464,6 +504,8 @@ func (a *App) CreateSession(ctx context.Context, workspacePath, provider, model,
 		Provider:        sess.Provider,
 		Model:           sess.Model,
 		Title:           sess.Title,
+		Owner:           sess.Owner,
+		Shared:          sess.Shared,
 		SharedWorkspace: shared,
 	})
 	if err != nil {

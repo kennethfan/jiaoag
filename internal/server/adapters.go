@@ -279,6 +279,26 @@ func (s *Server) handleSessionMode(ctx context.Context, c *clientConn, env proto
 	s.reply(ctx, c, protocol.TypeSessionModeSet, out, p.SessionID)
 }
 
+func (s *Server) handleSessionShare(ctx context.Context, c *clientConn, env protocol.Envelope) {
+	if !s.requireCore(ctx, c) {
+		return
+	}
+	var p protocol.SessionSharePayload
+	if !s.decode(ctx, c, env, &p) {
+		return
+	}
+	if p.SessionID == "" {
+		p.SessionID = env.SessionID
+	}
+	out, err := s.core.SessionShare(ctx, c.principal(), p)
+	if err != nil {
+		s.fail(ctx, c, err)
+		return
+	}
+	// 共享开关变更也回 session.updated：客户端一条分支就能刷新 shared/owner。
+	s.reply(ctx, c, protocol.TypeSessionUpdated, out, p.SessionID)
+}
+
 func (s *Server) handleSessionDelete(ctx context.Context, c *clientConn, env protocol.Envelope) {
 	if !s.requireCore(ctx, c) {
 		return
@@ -369,7 +389,7 @@ func (s *Server) handleEventSubscribe(ctx context.Context, c *clientConn, env pr
 	if !s.decode(ctx, c, env, &p) {
 		return
 	}
-	ch, cancel, err := s.streams.Subscribe(ctx, p)
+	ch, cancel, err := s.streams.Subscribe(ctx, c.principal(), p)
 	if err != nil {
 		s.fail(ctx, c, err)
 		return

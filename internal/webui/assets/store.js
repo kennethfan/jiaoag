@@ -16,6 +16,8 @@ export const state = {
   connDetail: '',
 
   sessionMode: '', // plan / work / code（空=work）
+  sessionShared: false, // 当前会话是否只读共享
+  sessionOwner: '', // 当前会话的所有者显示名（空=旧会话/未知）
   tabs: [], // [{id,title,provider,model,status,pending,unread}]
   currentId: null,
 
@@ -68,11 +70,11 @@ export function tabById(id) {
   return state.tabs.find((t) => t.id === id) || null;
 }
 
-export function upsertTab({ id, title, provider, model, status, mode }) {
+export function upsertTab({ id, title, provider, model, status, mode, shared, owner }) {
   if (!id) return null;
   let t = tabById(id);
   if (!t) {
-    t = { id, title: title || '', provider: provider || '', model: model || '', status: status || '', mode: mode || '', pending: 0, unread: 0 };
+    t = { id, title: title || '', provider: provider || '', model: model || '', status: status || '', mode: mode || '', shared: !!shared, owner: owner || '', pending: 0, unread: 0 };
     state.tabs.push(t);
   } else {
     if (title !== undefined) t.title = title;
@@ -80,9 +82,17 @@ export function upsertTab({ id, title, provider, model, status, mode }) {
     if (model !== undefined) t.model = model;
     if (status !== undefined) t.status = status;
     if (mode !== undefined) t.mode = mode;
+    if (shared !== undefined) t.shared = !!shared;
+    if (owner !== undefined) t.owner = owner || '';
   }
   sortTabs();
   return t;
+}
+
+// readOnlyView 报告当前用户是在只读围观别人的共享会话（与服务端规则一致：
+// 有明确所有者且不是自己；未绑定用户的旧会话不算）。
+export function readOnlyView() {
+  return !!state.sessionShared && !!state.sessionOwner && state.sessionOwner !== state.user;
 }
 
 // 当前会话的标签要跟着前台状态走：状态与模型变了就同步到标签上，
@@ -109,6 +119,8 @@ export function removeTab(id) {
 }
 
 export function resetView() {
+  state.sessionShared = false;
+  state.sessionOwner = '';
   state.messages = [];
   state.stream = '';
   state.thought = '';
@@ -308,7 +320,12 @@ export function applyEvent(env) {
         // 模式切换也走 session.updated：回放时才不会只剩模型一句话。
         state.sessionMode = body.mode;
         push({ kind: 'note', text: `模式已切换：${modeLabel(body.mode)}` });
-      } else {
+      }
+      if (body.shared !== undefined) {
+        state.sessionShared = !!body.shared;
+        if (t) t.shared = state.sessionShared;
+        push({ kind: 'note', text: body.shared ? '会话已共享：同工作区成员只读可见' : '已取消共享' });
+      } else if (!body.mode) {
         push({ kind: 'note', text: `模型已切换：${body.model}` });
       }
       break;

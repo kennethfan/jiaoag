@@ -41,7 +41,7 @@ func TestSubscribeTailsEventsFromOtherRuntime(t *testing.T) {
 
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	streams := rpc.NewStreams(a1, log)
-	frames, stop, err := streams.Subscribe(ctx, protocol.EventSubscribePayload{SessionID: string(sess.ID), FromSeq: 0})
+	frames, stop, err := streams.Subscribe(ctx, rpc.Owner(), protocol.EventSubscribePayload{SessionID: string(sess.ID), FromSeq: 0})
 	if err != nil {
 		t.Fatalf("订阅: %v", err)
 	}
@@ -112,7 +112,7 @@ func TestReplayIsBatched(t *testing.T) {
 
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	streams := rpc.NewStreams(a1, log)
-	frames, stop, err := streams.Subscribe(ctx, protocol.EventSubscribePayload{
+	frames, stop, err := streams.Subscribe(ctx, rpc.Owner(), protocol.EventSubscribePayload{
 		SessionID: string(sess.ID), FromSeq: 0, Batch: true,
 	})
 	if err != nil {

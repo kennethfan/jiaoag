@@ -54,6 +54,14 @@ jiaoag serve -config ~/.config/jiaoag/config.yaml   # 默认 127.0.0.1:8787
 [docs/tui.md](tui.md#工作模式plan--work--code)：`plan` 只装只读工具，`code` 工具同 work
 但提示要求直接动手，三者都不放宽审批。
 
+## 会话共享
+
+TUI 的 `/share` / `/unshare` 在 Web 端对应会话面板里每行的「共享 / 撤回共享」按钮（仅所有者可见）。
+被共享的会话会出现在同工作区成员的会话列表里，并带「共享」标记与所有者。
+
+打开别人共享的会话时是只读视图：输入框被禁用并显示只读说明，审批卡片只展示内容不显示
+批准/拒绝按钮（服务端也会拒绝对非所有者的写命令）。
+
 ## 写入审批
 
 和 TUI 共用同一套判定：默认 `agent.write_approval: workspace` 下，工作区与临时目录内的

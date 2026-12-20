@@ -91,6 +91,7 @@ func (m *Model) switchSession(item protocol.SessionSummaryPayload) (tea.Model, t
 	// 它在后台继续跑，标签上会显示进度。切换本身不退订旧会话。
 	m.openTab(item.ID, item.Title, item.Provider, item.Model)
 	m.setTabMode(item.ID, item.Mode)
+	m.setTabShare(item.ID, item.Shared, item.Owner)
 	if tab := m.currentTab(); tab != nil && tab.ID == item.ID {
 		tab.Status = ""
 	}
@@ -246,6 +247,9 @@ func sessionLine(item protocol.SessionSummaryPayload, selected, current, confirm
 		title += " (当前)"
 	}
 	flags := []string{fmt.Sprintf("%d 任务", item.Tasks)}
+	if item.Shared {
+		flags = append(flags, "共享")
+	}
 	if item.ActiveTasks > 0 {
 		flags = append(flags, fmt.Sprintf("%d 进行中", item.ActiveTasks))
 	}

@@ -40,6 +40,45 @@ func (c *Core) guardWrite(p Principal, method string) error {
 	return nil
 }
 
+// sessionOwnerMatches 报告调用方是否是会话的所有者。
+//
+// 空 owner 是升级前的旧会话（或未绑定用户的令牌创建的会话）：按旧行为，任何
+// 能通过写校验的调用者都算所有者，保证升级不会把历史会话锁死。
+func sessionOwnerMatches(sess domain.Session, p Principal) bool {
+	if sess.Owner == "" {
+		return true
+	}
+	return sess.Owner == p.User
+}
+
+// canReadSession 报告调用方能否看到/订阅这条会话：所有者本人，或已只读共享。
+func canReadSession(sess domain.Session, p Principal) bool {
+	return sessionOwnerMatches(sess, p) || sess.Shared
+}
+
+// requireSessionOwner 校验写操作的所有者资格：共享会话对非所有者只读，
+// 任何写命令一律 forbidden（ADR-0070）。审批票据不走这里——它本身就是一条
+// 审批的受限能力，由票据校验另行把关。
+func (c *Core) requireSessionOwner(ctx context.Context, p Principal, sessionID, method string) error {
+	if p.ApprovalOnly != "" {
+		return nil
+	}
+	if c.app == nil {
+		return &Error{Code: protocol.CodeUnsupported, Message: "服务端尚未接入会话存储"}
+	}
+	sess, err := c.app.GetSession(ctx, domain.SessionID(sessionID))
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return notFound(err)
+		}
+		return internal(err)
+	}
+	if !sessionOwnerMatches(sess, p) {
+		return &Error{Code: protocol.CodeForbidden, Message: "只有会话所有者可以执行 " + method + "（共享会话只读）"}
+	}
+	return nil
+}
+
 func (c *Core) SessionCreate(ctx context.Context, p Principal, in protocol.SessionCreatePayload) (protocol.SessionPayload, error) {
 	if err := c.guardWrite(p, protocol.TypeSessionCreate); err != nil {
 		return protocol.SessionPayload{}, err
@@ -47,7 +86,7 @@ func (c *Core) SessionCreate(ctx context.Context, p Principal, in protocol.Sessi
 	if c.app == nil {
 		return protocol.SessionPayload{}, &Error{Code: protocol.CodeUnsupported, Message: "服务端尚未接入会话存储"}
 	}
-	sess, err := c.app.CreateSession(ctx, in.Workspace, in.Provider, in.Model, in.Title, sessionRootsDomain(in.Roots)...)
+	sess, err := c.app.CreateSessionOwned(ctx, p.User, in.Workspace, in.Provider, in.Model, in.Title, sessionRootsDomain(in.Roots)...)
 	if err != nil {
 		return protocol.SessionPayload{}, badRequest("%s", err)
 	}
@@ -64,6 +103,9 @@ func (c *Core) SessionUpdate(ctx context.Context, p Principal, in protocol.Sessi
 	id := in.SessionID
 	if id == "" {
 		return protocol.SessionPayload{}, badRequest("缺少 session_id")
+	}
+	if err := c.requireSessionOwner(ctx, p, id, protocol.TypeSessionUpdate); err != nil {
+		return protocol.SessionPayload{}, err
 	}
 	if in.Provider != "" && c.cfg != nil {
 		if _, ok := c.cfg.Provider(in.Provider); !ok {
@@ -106,6 +148,10 @@ func (c *Core) SessionManage(ctx context.Context, p Principal, in protocol.Sessi
 	}
 	out := make([]protocol.SessionSummaryPayload, 0, len(summaries))
 	for _, sum := range summaries {
+		// 默认私有：只列自己的会话与别人共享出来的会话。
+		if !canReadSession(sum.Session, p) {
+			continue
+		}
 		out = append(out, protocol.SessionSummaryPayload{
 			ID:               string(sum.ID),
 			Title:            sum.Title,
@@ -113,6 +159,8 @@ func (c *Core) SessionManage(ctx context.Context, p Principal, in protocol.Sessi
 			Provider:         sum.Provider,
 			Model:            sum.Model,
 			Mode:             string(sum.Mode),
+			Owner:            sum.Owner,
+			Shared:           sum.Shared,
 			Tasks:            sum.Tasks,
 			ActiveTasks:      sum.ActiveTasks,
 			PromptTokens:     sum.PromptTokens,
@@ -133,6 +181,9 @@ func (c *Core) SessionRename(ctx context.Context, p Principal, in protocol.Sessi
 	}
 	if in.SessionID == "" {
 		return protocol.SessionPayload{}, badRequest("缺少 session_id")
+	}
+	if err := c.requireSessionOwner(ctx, p, in.SessionID, protocol.TypeSessionRename); err != nil {
+		return protocol.SessionPayload{}, err
 	}
 	sess, err := c.app.RenameSession(ctx, domain.SessionID(in.SessionID), in.Title)
 	if err != nil {
@@ -158,6 +209,9 @@ func (c *Core) SessionMode(ctx context.Context, p Principal, in protocol.Session
 	if in.SessionID == "" {
 		return protocol.SessionPayload{}, badRequest("缺少 session_id")
 	}
+	if err := c.requireSessionOwner(ctx, p, in.SessionID, protocol.TypeSessionMode); err != nil {
+		return protocol.SessionPayload{}, err
+	}
 	sess, err := c.app.SetSessionMode(ctx, domain.SessionID(in.SessionID), in.Mode)
 	if err != nil {
 		return protocol.SessionPayload{}, badRequest("%s", err)
@@ -175,9 +229,39 @@ func (c *Core) SessionPrompt(ctx context.Context, p Principal, in protocol.Sessi
 	if in.SessionID == "" {
 		return protocol.SessionPayload{}, badRequest("缺少 session_id")
 	}
+	if err := c.requireSessionOwner(ctx, p, in.SessionID, protocol.TypeSessionPrompt); err != nil {
+		return protocol.SessionPayload{}, err
+	}
 	sess, err := c.app.SetSessionPrompt(ctx, domain.SessionID(in.SessionID), in.Text)
 	if err != nil {
 		return protocol.SessionPayload{}, badRequest("%s", err)
+	}
+	return sessionPayload(sess), nil
+}
+
+// SessionShare 设置会话的只读共享开关（ADR-0070）。
+//
+// 只有会话所有者能开/关（管理员撤回他人共享留待后续）。共享只给读权限：
+// 对非所有者的写命令由 requireSessionOwner 一律拦掉。
+func (c *Core) SessionShare(ctx context.Context, p Principal, in protocol.SessionSharePayload) (protocol.SessionPayload, error) {
+	if err := c.guardWrite(p, protocol.TypeSessionShare); err != nil {
+		return protocol.SessionPayload{}, err
+	}
+	if c.app == nil {
+		return protocol.SessionPayload{}, &Error{Code: protocol.CodeUnsupported, Message: "服务端尚未接入会话存储"}
+	}
+	if in.SessionID == "" {
+		return protocol.SessionPayload{}, badRequest("缺少 session_id")
+	}
+	if err := c.requireSessionOwner(ctx, p, in.SessionID, protocol.TypeSessionShare); err != nil {
+		return protocol.SessionPayload{}, err
+	}
+	sess, err := c.app.SetSessionShared(ctx, domain.SessionID(in.SessionID), in.Shared)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return protocol.SessionPayload{}, notFound(err)
+		}
+		return protocol.SessionPayload{}, internal(err)
 	}
 	return sessionPayload(sess), nil
 }
@@ -191,6 +275,9 @@ func (c *Core) SessionDelete(ctx context.Context, p Principal, in protocol.Sessi
 	}
 	if in.SessionID == "" {
 		return badRequest("缺少 session_id")
+	}
+	if err := c.requireSessionOwner(ctx, p, in.SessionID, protocol.TypeSessionDelete); err != nil {
+		return err
 	}
 	if err := c.app.DeleteSession(ctx, domain.SessionID(in.SessionID)); err != nil {
 		if errors.Is(err, domain.ErrNotFound) || errors.Is(err, domain.ErrSessionBusy) {
@@ -211,6 +298,9 @@ func (c *Core) SessionList(ctx context.Context, p Principal) (protocol.SessionLi
 	}
 	out := make([]protocol.SessionPayload, 0, len(sessions))
 	for _, sess := range sessions {
+		if !canReadSession(sess, p) {
+			continue
+		}
 		out = append(out, sessionPayload(sess))
 	}
 	return protocol.SessionListResultPayload{Sessions: out}, nil
@@ -222,6 +312,9 @@ func (c *Core) TaskSubmit(ctx context.Context, p Principal, in protocol.TaskSubm
 	}
 	if c.app == nil {
 		return protocol.TaskPayload{}, &Error{Code: protocol.CodeUnsupported, Message: "服务端尚未接入会话存储"}
+	}
+	if err := c.requireSessionOwner(ctx, p, in.SessionID, protocol.TypeTaskSubmit); err != nil {
+		return protocol.TaskPayload{}, err
 	}
 	if in.Provider != "" && c.cfg != nil {
 		if _, ok := c.cfg.Provider(in.Provider); !ok {
@@ -253,6 +346,9 @@ func (c *Core) TaskCancel(ctx context.Context, p Principal, in protocol.TaskCanc
 	taskID := domain.TaskID(in.TaskID)
 	if !sessionID.Valid() || !taskID.Valid() {
 		return protocol.TaskPayload{}, badRequest("task.cancel 需要 session_id 与 task_id")
+	}
+	if err := c.requireSessionOwner(ctx, p, in.SessionID, protocol.TypeTaskCancel); err != nil {
+		return protocol.TaskPayload{}, err
 	}
 	if err := c.app.CancelTask(ctx, sessionID, taskID); err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
@@ -291,6 +387,9 @@ func (c *Core) ApprovalResolve(ctx context.Context, p Principal, in protocol.App
 		if domain.Decision(in.Decision) == domain.DecisionAllowSession {
 			return forbidden("审批票据只能批准这一次；allow_session 请在桌面端操作")
 		}
+	}
+	if err := c.requireSessionOwner(ctx, p, in.SessionID, protocol.TypeApprovalResolve); err != nil {
+		return err
 	}
 	if err := c.app.ResolveApproval(ctx, domain.SessionID(in.SessionID),
 		domain.ApprovalID(in.ApprovalID), domain.Decision(in.Decision), in.Note, in.Hunks...); err != nil {
@@ -565,6 +664,8 @@ func sessionPayload(sess domain.Session) protocol.SessionPayload {
 		Model:        sess.Model,
 		Title:        sess.Title,
 		Mode:         string(sess.Mode),
+		Owner:        sess.Owner,
+		Shared:       sess.Shared,
 		PromptAppend: sess.PromptAppend,
 		CreatedAt:    sess.CreatedAt.UnixMilli(),
 		UpdatedAt:    sess.UpdatedAt.UnixMilli(),

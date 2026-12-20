@@ -23,6 +23,7 @@ export const T = {
   sessionDeleted: 'session.deleted',
   sessionMode: 'session.mode',
   sessionModeSet: 'session.mode.set',
+  sessionShare: 'session.share',
 
   providerModels: 'provider.models',
   providerModelsResult: 'provider.models.result',

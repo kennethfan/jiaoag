@@ -7,7 +7,7 @@ import { Link } from './net.js';
 import {
   state, subscribe, notify, applyEvent, currentTab, tabById, upsertTab, removeTab, setTabTitle,
   resetView, push, noteBackground, setApproval, decisionLabel, statusLabel, humanTokens,
-  syncCurrentTab, modeLabel,
+  syncCurrentTab, modeLabel, readOnlyView,
 } from './store.js';
 import {
   initUi, render, focusInput, readInput, setInput, openModal, closeModal, isModalOpen,
@@ -239,9 +239,11 @@ function adoptSession(p) {
   }
   state.currentId = p.id;
   state.sessionMode = p.mode || '';
+  state.sessionShared = !!p.shared;
+  state.sessionOwner = p.owner || '';
   state.project = p.project || null;
   state.roots = p.roots || [];
-  const t = upsertTab({ id: p.id, title: p.title || '', provider: p.provider || '', model: p.model || '', status: '', mode: p.mode || '' });
+  const t = upsertTab({ id: p.id, title: p.title || '', provider: p.provider || '', model: p.model || '', status: '', mode: p.mode || '', shared: p.shared, owner: p.owner });
   if (t) {
     t.pending = 0;
     t.unread = 0;
@@ -275,11 +277,13 @@ function restoreSessions(sessions) {
   // 服务端按 updated_at 倒序给：标签按时间正序（新的在右），接到最新那条。
   for (let i = sessions.length - 1; i >= 0; i--) {
     const s = sessions[i];
-    const t = upsertTab({ id: s.id, title: s.title, provider: s.provider, model: s.model, status: '' });
+    const t = upsertTab({ id: s.id, title: s.title, provider: s.provider, model: s.model, status: '', shared: s.shared, owner: s.owner });
     if (t && s.active_tasks > 0) t.status = ST.running;
   }
   const cur = sessions[0];
   state.currentId = cur.id;
+  state.sessionShared = !!cur.shared;
+  state.sessionOwner = cur.owner || '';
   push({ kind: 'note', text: cur.title ? `继续会话：${cur.title}` : '继续会话（未命名）' });
   if (cur.model) push({ kind: 'note', text: `模型：${cur.provider ? cur.provider + '/' : ''}${cur.model}` });
   if (sessions.length > 1) push({ kind: 'note', text: `本目录有 ${sessions.length} 条会话，已全部开成标签` });
@@ -327,7 +331,14 @@ function handleSessionUpdated(p) {
   if (t) {
     if (p.provider) t.provider = p.provider;
     if (p.model) t.model = p.model;
+    if (p.owner !== undefined) t.owner = p.owner || '';
   }
+  if (p.shared !== state.sessionShared) {
+    push({ kind: 'note', text: p.shared ? '会话已共享：同工作区成员只读可见' : '已取消共享' });
+  }
+  state.sessionShared = !!p.shared;
+  state.sessionOwner = p.owner || '';
+  if (t) t.shared = state.sessionShared;
   if (p.mode) {
     state.sessionMode = p.mode;
     if (t) t.mode = p.mode;
@@ -349,6 +360,11 @@ function syncTab() {
 function submitPrompt() {
   const text = readInput();
   if (!text) return;
+  if (readOnlyView()) {
+    push({ kind: 'note', tone: 'err', text: '只读查看：共享会话不能提交任务或裁决审批' });
+    scheduleRender();
+    return;
+  }
   if (!state.currentId) {
     push({ kind: 'note', tone: 'err', text: '还没进入会话，稍后再试' });
     scheduleRender();
@@ -388,6 +404,11 @@ function switchSession(id) {
     t.unread = 0;
     state.roots = [];
     state.sessionMode = t.mode || '';
+    state.sessionShared = !!t.shared;
+    state.sessionOwner = t.owner || '';
+  } else {
+    state.sessionShared = false;
+    state.sessionOwner = '';
   }
   push({ kind: 'note', text: t?.title ? `切换到会话：${t.title}` : '切换到会话' });
   // 不退订旧会话：后台任务的徽标要继续更新（与 TUI 一致）。
@@ -474,6 +495,8 @@ function renderSessionsModal() {
     main.appendChild(title);
     const meta = el('div', 'session-meta');
     const bits = [s.id.slice(0, 12), `${s.tasks} 任务`];
+    if (s.shared) bits.push('共享');
+    if (s.owner) bits.push(`所有者 ${s.owner}`);
     if (s.active_tasks > 0) bits.push(`${s.active_tasks} 进行中`);
     if (s.model) bits.push(`${s.provider ? s.provider + '/' : ''}${s.model}`);
     if (all) bits.push(s.workspace);
@@ -493,6 +516,13 @@ function renderSessionsModal() {
       link.send(T.sessionRename, { session_id: s.id, title: title.trim() });
       setTimeout(() => link.send(T.sessionManage, { workspace: all ? undefined : state.workspace, all }), 200);
     }));
+    // 只有所有者能开关共享：未绑定用户的旧会话（owner 为空）按旧规则谁都可写。
+    if (!s.owner || s.owner === state.user) {
+      actions.appendChild(modalButton(s.shared ? '撤回共享' : '共享', 'link', () => {
+        link.send(T.sessionShare, { session_id: s.id, shared: !s.shared });
+        setTimeout(() => link.send(T.sessionManage, { workspace: all ? undefined : state.workspace, all }), 200);
+      }));
+    }
     if (state.tabs.some((t) => t.id === s.id)) {
       actions.appendChild(modalButton('关标签', 'link', () => {
         closeTab(s.id);

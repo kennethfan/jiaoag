@@ -4,7 +4,7 @@
 // 整页重绘（对话、标签、状态）而不是细粒度 diff：单会话最多几百条消息，
 // 重绘成本远小于维护两套「增量更新」逻辑的风险。流式增量用 rAF 节流。
 
-import { state, currentTab, statusLabel, humanTokens } from './store.js';
+import { state, currentTab, statusLabel, humanTokens, readOnlyView } from './store.js';
 import { ST } from './protocol.js';
 
 const $ = (id) => document.getElementById(id);
@@ -372,9 +372,17 @@ function renderApproval() {
     b.onclick = fn;
     return b;
   };
-  foot.appendChild(mk('批准一次', 'primary', () => handlers.resolveApproval('allow_once')));
-  foot.appendChild(mk('本会话内都批准', '', () => handlers.resolveApproval('allow_session')));
-  foot.appendChild(mk('拒绝', 'danger', () => handlers.resolveApproval('deny')));
+  if (readOnlyView()) {
+    // 共享会话只读：看得到审批内容，但只有所有者能裁决。
+    const ro = document.createElement('span');
+    ro.className = 'muted small';
+    ro.textContent = '只读查看（共享会话）：审批只能由所有者裁决';
+    foot.appendChild(ro);
+  } else {
+    foot.appendChild(mk('批准一次', 'primary', () => handlers.resolveApproval('allow_once')));
+    foot.appendChild(mk('本会话内都批准', '', () => handlers.resolveApproval('allow_session')));
+    foot.appendChild(mk('拒绝', 'danger', () => handlers.resolveApproval('deny')));
+  }
   if (a.selectMode) {
     const info = document.createElement('span');
     info.className = 'muted small';
@@ -474,6 +482,11 @@ function renderExternalApproval(p) {
 // ---------- 输入区 ----------
 
 function renderComposer() {
+  const ro = readOnlyView();
+  const input = $('input');
+  input.disabled = ro;
+  input.placeholder = ro ? '只读查看（共享会话）：不能提交任务或裁决审批' : '输入指令，Enter 发送，Shift+Enter 换行';
+  $('btn-send').disabled = ro;
   const cancel = $('btn-cancel');
   cancel.hidden = !(state.runTaskId || state.taskStatus === ST.queued);
   const chip = $('queue-chip');

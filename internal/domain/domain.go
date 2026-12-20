@@ -110,7 +110,11 @@ type Session struct {
 	// 空串表示没有；它追加在项目级提示之后，不能覆盖内置安全边界。
 	PromptAppend string
 	// Mode 是会话的工作模式（plan / work / code，空表示 work）。
-	Mode      SessionMode
+	Mode SessionMode
+	// Owner 是创建会话的用户显示名；空表示未绑定用户的旧会话（对任何可写调用者按所有者处理）。
+	Owner string
+	// Shared 为真表示对团队只读共享（默认私有）。共享只给读权限，不转移控制权（ADR-0070）。
+	Shared    bool
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
