@@ -121,6 +121,9 @@ function handleFrame(env) {
   switch (env.type) {
     case T.hello:
       state.serverVersion = env.payload?.server_version || state.serverVersion;
+      state.user = env.payload?.user || '';
+      state.userRole = env.payload?.role || '';
+      scheduleRender();
       document.title = `jiaoag ${state.serverVersion}`;
       break;
     case T.error:

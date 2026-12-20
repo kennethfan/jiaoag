@@ -333,6 +333,7 @@ make demo-mcp
 | v2.89 | 代码块语法高亮：围栏语言用 chroma 分词上色，未知语言退回纯文本，`NO_COLOR` 下整条关闭 | ✅ |
 | v2.90 | `/usage` 面板：本会话任务数、输入/输出 token、花费与按模型拆分（本地累计，不请求服务端） | ✅ |
 | v2.92 | 工作模式：`/mode plan\|work\|code`（`shift+tab` 循环），计划模式结构性摘掉写入与命令工具，档位落库并进系统提示（ADR-0068） | ✅ |
+| v2.93 | 每用户令牌与角色：`server.tokens[]` 加 `user`/`role`（admin/member/viewer），`Principal` 贯穿契约层，hello 回身份（ADR-0069） | ✅ |
 
 ## 安全边界
 

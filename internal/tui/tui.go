@@ -143,6 +143,9 @@ type Model struct {
 	renamingSession string
 	sessionTitle    string
 	sessionPrompt   string
+	// user / role 来自握手（hello）：令牌绑定的显示名与角色；空表示未绑定。
+	user string
+	role string
 	// forcedSkills 是用户点名、要随下一条任务提交的技能；提交后清空。
 	forcedSkills []string
 	// forcedModel 是 /model 选定的、只用于下一条任务的模型；提交后清空。
@@ -631,6 +634,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case connectedMsg:
 		m.conn = msg.conn
+		m.user = msg.hello.User
+		m.role = msg.hello.Role
 		m.status = fmt.Sprintf("已连接 %s · 服务端 %s", m.opts.URL, msg.hello.ServerVersion)
 		// 右栏要显示运行约束（策略 / 执行后端 / 写入审批）：连上就问一次，
 		// 这些值在进程生命周期内不会变，失败也不影响对话。
@@ -2366,6 +2371,10 @@ func (m *Model) statusLine(width int) string {
 		conn = s.paint(styleOK, "●") + " " + s.paint(styleMuted, "已连接")
 	}
 	left := conn
+	if m.user != "" {
+		// 只有绑定了用户的令牌才显示身份：单用户旧令牌不摆一个假的「default」。
+		left += s.paint(styleFaint, " · ") + s.paint(styleMuted, "@"+m.user)
+	}
 	if dir := m.abbrevWorkspace(); dir != "" {
 		if br := m.gitBranch(); br != "" {
 			dir += ":" + br

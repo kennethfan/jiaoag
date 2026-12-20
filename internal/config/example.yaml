@@ -14,12 +14,18 @@ server:
   # token_rate_limit: 600
   # 命名令牌种子：read_only 只能订阅事件、拉审计、列会话、看模型与 MCP 状态，
   # 不能提交任务、裁决审批、改会话或信任项目（见 docs/tokens.md）。
+  # 每用户令牌（ADR-0069）：user 是显示名（审计归因），role 取 admin / member /
+  # viewer；不写 role 时按 read_only 推断（可写=member、只读=viewer）；
+  # 旧写法 server.token 等价于 default 用户 + admin。
   # tokens:
-  #   - name: ops
-  #     value: file:~/.config/jiaoag/token
+  #   - name: alice-laptop
+  #     user: alice
+  #     role: member
+  #     value: file:~/.config/jiaoag/tokens/alice
   #   - name: viewer
+  #     user: ci
+  #     role: viewer
   #     value: $JIAOAG_READONLY_TOKEN
-  #     read_only: true
   # 可选：同时配置证书与私钥即启用 TLS（wss）。只配一个会启动报错。
   # 自签证书可用 openssl 生成，连接时 TUI 加 -insecure（见 docs/tls.md）。
   # tls_cert: ~/.config/jiaoag/tls/cert.pem

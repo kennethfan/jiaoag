@@ -36,7 +36,19 @@ func (s *Server) ReloadTokens(ctx context.Context) error {
 		if r.Revoked {
 			continue
 		}
-		active = append(active, Token{Name: r.Name, Hash: r.Hash, ReadOnly: r.ReadOnly})
+		// 旧记录没有 role 列时按 read_only 推断；viewer 一律只读。
+		role := r.Role
+		if role == "" {
+			role = "member"
+			if r.ReadOnly {
+				role = "viewer"
+			}
+		}
+		active = append(active, Token{
+			Name: r.Name, Hash: r.Hash,
+			ReadOnly: r.ReadOnly || role == "viewer",
+			User:     r.User, Role: role,
+		})
 	}
 	if len(active) == 0 {
 		s.clearTokens()

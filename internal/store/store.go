@@ -370,6 +370,9 @@ func (s *Store) verifySchema(ctx context.Context, version int) error {
 	if version >= 15 {
 		probes = append(probes, "SELECT mode FROM sessions LIMIT 1")
 	}
+	if version >= 16 {
+		probes = append(probes, "SELECT user, role FROM server_tokens LIMIT 1")
+	}
 	if version >= 13 {
 		probes = append(probes, "SELECT prompt_append FROM sessions LIMIT 1")
 	}

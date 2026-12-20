@@ -25,7 +25,7 @@ func tokenHelp(fs *flag.FlagSet) helppkg.Spec {
 		Summary: "管理访问令牌：令牌以数据库为准，改完 2 秒内服务端自动生效（Windows 也一样）。",
 		Usage: []string{
 			"jiaoag admin token list",
-			"jiaoag admin token create <名字> [-read-only]",
+			"jiaoag admin token create <名字> [-read-only] [--user 人名] [--role admin|member|viewer]",
 			"jiaoag admin token rotate <名字>",
 			"jiaoag admin token revoke <名字> [-yes]",
 		},
@@ -37,6 +37,7 @@ func tokenHelp(fs *flag.FlagSet) helppkg.Spec {
 		},
 		Flags: fs,
 		Examples: []string{
+			"jiaoag admin token create alice --user alice --role member   # 每用户令牌",
 			"jiaoag admin token create viewer -read-only   # 给导出/看板用的只读令牌",
 			"jiaoag admin token rotate default             # 怀疑泄露时换掉",
 			"jiaoag admin token revoke viewer -yes",
@@ -146,12 +147,23 @@ func tokenList(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, "还没有令牌（下次启动会把配置里的 server.token(s) 导进来）")
 		return 0
 	}
-	fmt.Fprintf(stdout, "%-16s %-6s %-12s %-19s %-19s %s\n",
-		"名字", "权限", "哈希前缀", "创建", "最近轮换", "状态")
+	fmt.Fprintf(stdout, "%-16s %-10s %-8s %-6s %-12s %-19s %-19s %s\n",
+		"名字", "用户", "角色", "权限", "哈希前缀", "创建", "最近轮换", "状态")
 	for _, r := range rows {
 		perm := "读写"
 		if r.ReadOnly {
 			perm = "只读"
+		}
+		role := r.Role
+		if role == "" {
+			role = "member"
+			if r.ReadOnly {
+				role = "viewer"
+			}
+		}
+		user := r.User
+		if user == "" {
+			user = "-"
 		}
 		rotated := "-"
 		if !r.RotatedAt.IsZero() {
@@ -165,8 +177,8 @@ func tokenList(args []string, stdout, stderr io.Writer) int {
 		if len(prefix) > 8 {
 			prefix = prefix[:8]
 		}
-		fmt.Fprintf(stdout, "%-16s %-6s %-12s %-19s %-19s %s\n",
-			r.Name, perm, prefix, r.CreatedAt.Local().Format("2006-01-02 15:04"), rotated, state)
+		fmt.Fprintf(stdout, "%-16s %-10s %-8s %-6s %-12s %-19s %-19s %s\n",
+			r.Name, user, role, perm, prefix, r.CreatedAt.Local().Format("2006-01-02 15:04"), rotated, state)
 	}
 	return 0
 }
@@ -176,6 +188,8 @@ func tokenCreate(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	cfgPath := fs.String("config", "", "配置文件路径（默认 ~/.config/jiaoag/config.yaml）")
 	readOnly := fs.Bool("read-only", false, "只读令牌：能订阅/导出/抓指标，不能提交任务或裁决审批")
+	user := fs.String("user", "", "令牌绑定的用户名（显示名，用于审计归因）")
+	role := fs.String("role", "", "角色：admin / member / viewer（空则按 -read-only 推断）")
 	name, rest := splitName(args)
 	if err := fs.Parse(rest); err != nil {
 		return 2
@@ -195,7 +209,7 @@ func tokenCreate(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "jiaoag admin token: %v\n", err)
 		return 1
 	}
-	if err := db.CreateServerToken(context.Background(), name, serverpkg.HashToken(value), *readOnly); err != nil {
+	if err := db.CreateServerTokenWithIdentity(context.Background(), name, serverpkg.HashToken(value), *readOnly, *user, *role); err != nil {
 		if errors.Is(err, store.ErrTokenExists) {
 			fmt.Fprintf(stderr, "jiaoag admin token: 令牌 %q 已存在（要换明文用 rotate）\n", name)
 			return 1

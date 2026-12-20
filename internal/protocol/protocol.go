@@ -145,6 +145,9 @@ type HelloPayload struct {
 	ProtocolVersion int    `json:"protocol_version"`
 	StartedAt       int64  `json:"started_at"`
 	Listen          string `json:"listen,omitempty"`
+	// User / Role 是当前连接所持令牌绑定的用户与角色（空表示未绑定 / 票据）。
+	User string `json:"user,omitempty"`
+	Role string `json:"role,omitempty"`
 }
 
 // ClientHelloPayload 是客户端自报版本。

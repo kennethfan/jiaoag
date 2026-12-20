@@ -231,7 +231,7 @@ workspace:memory    MEMORY.md（主根 ≤8 KB；挂附加根时最多 16 KB，�
 | `runtimes` | 运行时心跳与存活判定 |
 | `background_procs` | 后台进程属主、状态与停止请求 |
 | `token_ratios` | 上下文预算估算系数（按 `provider/model`，ADR-0057） |
-| `server_tokens` | 访问令牌（只存 sha256、只读标记、轮换/吊销时间）与 `server_token_meta.version`（ADR-0060） |
+| `server_tokens` | 访问令牌（只存 sha256、只读标记、轮换/吊销时间、`user` / `role`）与 `server_token_meta.version`（ADR-0060、ADR-0069） |
 
 连接串固定 `WAL + busy_timeout(5000) + foreign_keys(1) + _txlock=immediate`；写串行、读并发。迁移在 `store.Open` 内执行，遇 `SQLITE_BUSY` 自动重试（最长 30s），并校验 schema 与版本一致。
 
@@ -248,7 +248,7 @@ workspace:memory    MEMORY.md（主根 ≤8 KB；挂附加根时最多 16 KB，�
 | 思考内容 | 流式展示（正文开始时折叠，`ctrl+t` 展开），每轮落一条 `assistant.thinking`（≤64KB）可回放；不进上下文（ADR-0066） |
 | 移动端审批 | 飞书群里点按钮、钉钉/企微回复 1/2 即裁决（长连接，不需公网，ADR-0064/0065）；或通知里的链接带一次性票据（HMAC、默认 30m、只覆盖一条审批、只能 `allow_once`/`deny`）；票据在 WS 上是受限身份，只许 `approval.resolve`（ADR-0063） |
 | 访问令牌 | 库里的 sha256 为唯一真相（配置只在库空时播种）；每令牌 `server.token_rate_limit` 次/分钟；轮换/吊销靠版本号轮询，≤2s 生效 |
-| 认证 | 命名令牌 `server.tokens[]`，可标 `read_only`；SIGHUP 热重载；只读令牌在契约层被拦写 |
+| 认证 | 命名令牌 `server.tokens[]`：每令牌绑 `user` + `role`（admin / member / viewer，旧 `read_only` 推断为 viewer）；`Principal` 贯穿契约层；hello 回身份；SIGHUP 热重载；只读令牌在契约层被拦写（ADR-0069） |
 | 文件 | 路径越界防护；`.git` 拒写；写入走 diff + CAS；敏感路径（`.env*`、密钥、`AGENTS.md`、`Makefile` 等）始终审批 |
 | 本会话放行 | `allow_session` 按同类操作放宽：写入按目录、构建命令按程序+子命令；敏感路径、shell、发布类子命令只精确；`/allow` 可查可撤（ADR-0067） |
 | 命令 | 默认拒绝；白名单 `policy.d/default.yaml`；高风险子命令（publish/deploy/exec/make install）固定审批；危险 flag 硬拒 |

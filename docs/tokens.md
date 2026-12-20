@@ -10,24 +10,45 @@ server:
   # 老写法仍然有效，等价于名为 default 的可写令牌
   # token: file:~/.config/jiaoag/token
   tokens:
-    - name: ops
+    - name: alice-laptop
+      user: alice
+      role: member
       value: file:~/.config/jiaoag/token
     - name: viewer
+      user: ci
+      role: viewer
       value: $JIAOAG_READONLY_TOKEN
-      read_only: true
 ```
 
 - `name` 只用于排障与日志（`[A-Za-z0-9_.-]`，≤32，不能重复），不会出现在协议里。
 - `value` 的写法与 `server.token` 一致：明文 / `$ENV_NAME` / `file:/abs/path`。
-- `token` 与 `tokens` 可以同时存在；`token` 视作名为 `default` 的可写令牌。
+- `token` 与 `tokens` 可以同时存在；`token` 视作名为 `default`、`user: default`、`role: admin` 的可写令牌。
+- `user` 是令牌绑定的显示名（可空，用于审计归因与界面展示）；`role` 取 `admin` / `member` / `viewer`，不写时按 `read_only` 推断（可写 = `member`，只读 = `viewer`）。
 - 至少要有一个令牌，否则服务端启动时报错。
 - **这份配置只在库为空时导入一次**（启动日志会打 `已把配置里的访问令牌导入数据库`）。之后认证只看 `server_tokens` 表；库里有记录后再改配置不会生效，避免「轮换过的旧值在重启后复活」。
 - 客户端（TUI / `jiaoag events`）取第一个可写令牌：优先 `server.token`，否则 `tokens` 里第一个 `read_only: false`。轮换后要把新明文写回这里（或用 `-token` 传）。
 - 可选的 `server.token_rate_limit`：单令牌每分钟请求上限，默认 600，`0` 表示不限（见下文「限速」）。
 
+## 每用户令牌与角色（ADR-0069）
+
+团队协作需要知道「谁在操作」，并区分普通成员与管理员：
+
+| 角色 | 含义 | 等价 |
+|---|---|---|
+| `member` | 可写：建会话、发任务、裁决审批、改会话 | 原来的可写令牌 |
+| `viewer` | 只读：订阅事件、导出、看状态 | 原来的 `read_only: true` |
+| `admin` | 在 `member` 之上多出管理动作的资格（`Principal.IsAdmin()`；具体管理动作后续单实现） | 旧 `server.token` 的默认角色 |
+
+- **一个令牌绑一个人**（`user` 可空），同一个人可以有多个令牌（多设备各一把，单独吊销）。
+- 旧配置兼容：`server.token` → `default` / `admin`；`read_only: true` → `viewer`；旧库里的令牌记录没有 `role` 时同样按 `read_only` 推断。
+- 冲突取严：同时写了 `read_only: true` 与 `role: admin`/`member`，生效角色是 `viewer`，不会静默放宽。
+- `Principal` 贯穿契约层：每个 `rpc.Service` 方法都拿得到 `TokenName`、`User`、`Role`、`ReadOnly`；进程内本地调用（TUI 内嵌）视为 `local` / `admin`，没有显示名。
+- 握手时（`hello` 帧）服务端把当前连接的 `user` 与 `role` 告诉客户端；TUI 状态行显示 `@user`（没有 `user` 时不显示），Web 顶栏同样显示 `@user` chip。
+- 审计与审批的具体归因字段（`audit.principal` / `approvals.resolved_by`）是下一张单的范围；本步只把身份带进 `Principal`。
+
 ## 权限矩阵
 
-| 命令 | 可写令牌 | 只读令牌 |
+| 命令 | 可写令牌（member / admin） | 只读令牌（viewer） |
 |---|---|---|
 | `client.hello` / `ping` | ✅ | ✅ |
 | `session.list` / `event.subscribe` / `event.head` | ✅ | ✅ |
@@ -43,8 +64,9 @@ server:
 ## 管理令牌：`jiaoag admin token`
 
 ```bash
-jiaoag admin token list                      # 名字 / 权限 / 哈希前缀 / 创建 / 轮换 / 状态
-jiaoag admin token create viewer -read-only  # 新建只读令牌，明文只显示这一次
+jiaoag admin token list                      # 名字 / 用户 / 角色 / 权限 / 哈希前缀 / 创建 / 轮换 / 状态
+jiaoag admin token create alice --user alice --role member   # 每用户令牌
+jiaoag admin token create viewer -read-only  # 新建只读令牌（role 推断为 viewer），明文只显示这一次
 jiaoag admin token rotate default            # 换明文，旧值立刻失效
 jiaoag admin token revoke viewer -yes        # 吊销（保留记录，便于追责）
 ```
@@ -75,7 +97,7 @@ server:
 访问令牌已加载 count=2 read_only=1 names=ops,viewer(只读)
 ```
 
-重载成功：`令牌已重载 count=2`；失败：`令牌重载失败，继续使用旧令牌 err=...`。客户端握手日志里也有 `token=viewer read_only=true`，能直接看出这条连接用的是哪把钥匙。
+重载成功：`令牌已重载 count=2`；失败：`令牌重载失败，继续使用旧令牌 err=...`。客户端握手日志里也有 `token=viewer read_only=true user=ci role=viewer`，能直接看出这条连接用的是哪把钥匙、是谁。
 
 ## /healthz 的信息分级
 

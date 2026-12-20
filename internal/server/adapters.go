@@ -15,7 +15,7 @@ func (c *clientConn) principal() rpc.Principal {
 	if c.approvalOnly != "" {
 		return rpc.TicketPrincipal(c.approvalOnly, c.ticketSession)
 	}
-	return rpc.Principal{TokenName: c.tokenName, ReadOnly: c.readOnly}
+	return rpc.Principal{TokenName: c.tokenName, ReadOnly: c.readOnly, User: c.user, Role: c.role}
 }
 
 // decode 解载荷；失败时回 bad_request 并返回 false。

@@ -108,6 +108,14 @@ function tabMarker(t) {
 
 function renderHeader() {
   const t = currentTab();
+  const userChip = $('user-chip');
+  if (state.user) {
+    userChip.textContent = `@${state.user}`;
+    userChip.title = state.userRole ? `角色：${state.userRole}` : '';
+    userChip.hidden = false;
+  } else {
+    userChip.hidden = true;
+  }
   // 模式标记只在档位不是 work 时出现：默认档不该占宽度。
   const modeChip = $('mode-chip');
   const mode = state.sessionMode || '';

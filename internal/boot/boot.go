@@ -775,7 +775,8 @@ func seedServerTokens(ctx context.Context, db *store.Store, cfg *config.Config, 
 		if err != nil {
 			return fmt.Errorf("令牌 %q: %w", t.Name, err)
 		}
-		if err := db.CreateServerToken(ctx, t.Name, serverpkg.HashToken(value), t.ReadOnly); err != nil {
+		if err := db.CreateServerTokenWithIdentity(ctx, t.Name, serverpkg.HashToken(value),
+			t.EffectiveReadOnly(), strings.TrimSpace(t.User), t.EffectiveRole()); err != nil {
 			return err
 		}
 		names = append(names, t.Name)

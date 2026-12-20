@@ -10,6 +10,8 @@ export const state = {
   workspace: '',
   roots: [],
   serverVersion: '',
+  user: '', // 当前令牌绑定的用户名（来自 hello；空表示未绑定）
+  userRole: '', // admin / member / viewer
   conn: 'connecting',
   connDetail: '',
 

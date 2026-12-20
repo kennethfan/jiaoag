@@ -17,11 +17,19 @@ import (
 type Principal struct {
 	TokenName string
 	ReadOnly  bool
+	// User 是令牌绑定的用户名（显示名）；空表示没有绑定人（旧令牌/票据）。
+	User string
+	// Role 是生效角色：admin / member / viewer；空表示旧的可写身份（按 member 算）。
+	Role string
 	// ApprovalOnly 非空表示这是「审批票据」身份：只能裁决这一条审批。
 	ApprovalOnly domain.ApprovalID
 	// SessionOnly 与 ApprovalOnly 配套：票据绑定的会话，越界即拒。
 	SessionOnly domain.SessionID
 }
+
+// IsAdmin 报告调用方是否是管理员角色。没有角色信息的旧令牌与本地 owner
+// 之外的调用一律按非管理员处理；本地 owner 视为管理员（它就是宿主本身）。
+func (p Principal) IsAdmin() bool { return p.Role == "admin" }
 
 // TicketPrincipal 构造一张票据对应的受限身份。
 func TicketPrincipal(approvalID, sessionID string) Principal {
@@ -33,7 +41,7 @@ func TicketPrincipal(approvalID, sessionID string) Principal {
 }
 
 // Owner 是进程内调用的身份：TUI 拥有运行时，权限等同于宿主本身。
-func Owner() Principal { return Principal{TokenName: "local"} }
+func Owner() Principal { return Principal{TokenName: "local", Role: "admin"} }
 
 // Error 是契约层唯一向外暴露的错误形态：Code 与线上错误码一致，
 // 调用方（WS 适配器或 TUI）不需要再猜该回什么码。

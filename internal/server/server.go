@@ -80,6 +80,10 @@ type clientConn struct {
 	// tokenName / readOnly 来自握手时的令牌，决定这条连接能发哪些命令。
 	tokenName string
 	readOnly  bool
+	// user / role 同样来自令牌：用户名用于审计归因与展示，角色用于管理员判定。
+	// 审批票据连接两者都为空。
+	user string
+	role string
 
 	// approvalOnly / ticketSession 来自审批票据：非空表示这条连接只能
 	// 裁决这一个 approval，且必须属于这个会话（ADR-0063）。
@@ -162,6 +166,10 @@ type Token struct {
 	Name     string
 	Hash     string
 	ReadOnly bool
+	// User 是令牌绑定的用户名（显示名，可能为空）；Role 是生效角色
+	// （admin / member / viewer）。两者都供 Principal 与握手使用。
+	User string
+	Role string
 }
 
 // HashToken 是令牌明文的落库形式：sha256 hex。
@@ -181,7 +189,11 @@ func TokensFromConfig(cfg *config.Config) ([]Token, error) {
 		if err != nil {
 			return nil, fmt.Errorf("令牌 %q: %w", t.Name, err)
 		}
-		out = append(out, Token{Name: t.Name, Hash: HashToken(value), ReadOnly: t.ReadOnly})
+		out = append(out, Token{
+			Name: t.Name, Hash: HashToken(value),
+			ReadOnly: t.EffectiveReadOnly(),
+			User:     strings.TrimSpace(t.User), Role: t.EffectiveRole(),
+		})
 	}
 	if len(out) == 0 {
 		return nil, errors.New("没有可用的访问令牌")
@@ -363,6 +375,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	c := &clientConn{
 		conn: conn, remote: r.RemoteAddr,
 		tokenName: tok.Name, readOnly: tok.ReadOnly,
+		user: tok.User, role: tok.Role,
 		approvalOnly: ticketID, ticketSession: ticketSession,
 	}
 	s.addConn(c)
@@ -378,6 +391,9 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		ProtocolVersion: protocol.Version,
 		StartedAt:       s.startedAt.UnixMilli(),
 		Listen:          s.cfg.Server.Listen,
+		// 身份信息：没有绑定 user 的令牌（含审批票据）返回空，客户端就不显示。
+		User: c.user,
+		Role: c.role,
 	})
 	if err != nil {
 		s.log.Error("构造 hello 失败", "err", err)
@@ -423,7 +439,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 			}
 			c.version = p.ClientVersion
 			s.log.Info("客户端已连接", "remote", c.remote, "client_version", p.ClientVersion,
-				"token", c.tokenName, "read_only", c.readOnly)
+				"token", c.tokenName, "read_only", c.readOnly, "user", c.user, "role", c.role)
 
 		case protocol.TypePing:
 			pong, err := protocol.New(protocol.TypePong, nil)

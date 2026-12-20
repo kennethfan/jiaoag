@@ -14,9 +14,13 @@ import (
 // ServerToken 是库里的一条访问令牌记录。Hash 是令牌明文的 sha256 hex，
 // 库里不存明文；RotatedAt 为零值表示从未轮换过。
 type ServerToken struct {
-	Name      string
-	Hash      string
-	ReadOnly  bool
+	Name     string
+	Hash     string
+	ReadOnly bool
+	// User 是令牌绑定的用户名（显示名，可空）；Role 是角色（admin / member /
+	// viewer；空表示旧数据，按 ReadOnly 推断）。
+	User      string
+	Role      string
 	CreatedAt time.Time
 	RotatedAt time.Time
 	Revoked   bool
@@ -28,7 +32,7 @@ var (
 	ErrTokenNotFound = errors.New("store: 令牌不存在或已吊销")
 )
 
-const serverTokenColumns = "name, hash, read_only, created_at, rotated_at, revoked_at"
+const serverTokenColumns = "name, hash, read_only, created_at, rotated_at, revoked_at, user, role"
 
 // ServerTokens 列出全部令牌（含已吊销的）。吊销的留在表里是为了能回答
 // 「这个令牌什么时候没的」，服务端加载时自己过滤。
@@ -49,7 +53,7 @@ func (s *Store) ServerTokens(ctx context.Context) ([]ServerToken, error) {
 			rotated  string
 			revoked  string
 		)
-		if err := rows.Scan(&tok.Name, &tok.Hash, &readOnly, &created, &rotated, &revoked); err != nil {
+		if err := rows.Scan(&tok.Name, &tok.Hash, &readOnly, &created, &rotated, &revoked, &tok.User, &tok.Role); err != nil {
 			return nil, fmt.Errorf("读取访问令牌失败: %w", err)
 		}
 		tok.ReadOnly = readOnly != 0
@@ -70,11 +74,27 @@ func (s *Store) ServerTokens(ctx context.Context) ([]ServerToken, error) {
 	return out, nil
 }
 
-// CreateServerToken 新增一条令牌。名重复时返回 ErrTokenExists。
+// CreateServerToken 新增一条不带用户身份的令牌。名重复时返回 ErrTokenExists。
 func (s *Store) CreateServerToken(ctx context.Context, name, hash string, readOnly bool) error {
+	return s.CreateServerTokenWithIdentity(ctx, name, hash, readOnly, "", "")
+}
+
+// CreateServerTokenWithIdentity 新增一条每用户令牌：除了名字与哈希还记下
+// 用户（显示名，可空）与角色（空表示按 readOnly 推断）。
+func (s *Store) CreateServerTokenWithIdentity(ctx context.Context, name, hash string, readOnly bool, user, role string) error {
 	name, hash = strings.TrimSpace(name), strings.TrimSpace(hash)
+	user, role = strings.TrimSpace(user), strings.TrimSpace(role)
 	if name == "" || hash == "" {
 		return errors.New("令牌名与哈希都不能为空")
+	}
+	switch role {
+	case "", "admin", "member", "viewer":
+	default:
+		return fmt.Errorf("未知的令牌角色 %q（可用 admin / member / viewer）", role)
+	}
+	if readOnly && (role == "admin" || role == "member") {
+		// 取更严格的一档：显式只读的令牌只要角色冲突就按 viewer 落库。
+		role = "viewer"
 	}
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
@@ -86,8 +106,8 @@ func (s *Store) CreateServerToken(ctx context.Context, name, hash string, readOn
 	defer func() { _ = tx.Rollback() }()
 
 	_, err = tx.ExecContext(ctx,
-		"INSERT INTO server_tokens (name, hash, read_only, created_at) VALUES (?, ?, ?, ?)",
-		name, hash, boolInt(readOnly), ts(domain.Now()))
+		"INSERT INTO server_tokens (name, hash, read_only, created_at, user, role) VALUES (?, ?, ?, ?, ?, ?)",
+		name, hash, boolInt(readOnly), ts(domain.Now()), user, role)
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
 			return fmt.Errorf("%w: %s", ErrTokenExists, name)

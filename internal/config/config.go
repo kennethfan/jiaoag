@@ -363,13 +363,51 @@ type ServerToken struct {
 	Value Secret `yaml:"value"`
 	// ReadOnly 为 true 时禁止一切写操作。默认 false（与历史行为一致）。
 	ReadOnly bool `yaml:"read_only"`
+	// User 是令牌绑定的用户名（显示名），用于审计归因与"谁在操作"。
+	// 允许为空：旧配置升级时不需要立刻补人。
+	User string `yaml:"user"`
+	// Role 是令牌的角色：admin / member / viewer；空表示按 ReadOnly 推断
+	// （可写 = member，只读 = viewer）。
+	Role string `yaml:"role"`
+}
+
+// 角色取值。viewer 等价于只读；admin 在 member 之上多出管理动作的资格
+// （具体动作由上层判定）；member 是今天「可写令牌」的全部能力。
+const (
+	RoleAdmin  = "admin"
+	RoleMember = "member"
+	RoleViewer = "viewer"
+)
+
+// EffectiveRole 返回令牌生效的角色，并处理旧配置的兼容与冲突：
+//   - Role 为空：ReadOnly 为真 → viewer，否则 member；
+//   - Role 显式给了非法值时原样返回（校验阶段会报错）；
+//   - ReadOnly 为真而 Role 是 admin/member：按更严格的 viewer 算，绝不静默放宽。
+func (t ServerToken) EffectiveRole() string {
+	role := strings.TrimSpace(t.Role)
+	if role == "" {
+		if t.ReadOnly {
+			return RoleViewer
+		}
+		return RoleMember
+	}
+	if t.ReadOnly && role != RoleViewer {
+		return RoleViewer
+	}
+	return role
+}
+
+// EffectiveReadOnly 报告令牌是否只能读：viewer 角色一律只读。
+func (t ServerToken) EffectiveReadOnly() bool {
+	return t.EffectiveRole() == RoleViewer
 }
 
 // AllTokens 把 token 与 tokens 合并成一份列表：token 视作名为 default 的可写令牌。
 func (s Server) AllTokens() []ServerToken {
 	var out []ServerToken
 	if s.Token != "" {
-		out = append(out, ServerToken{Name: "default", Value: s.Token})
+		// 旧配置的单个 token 视作 default 用户、admin 角色：升级不破坏现有环境。
+		out = append(out, ServerToken{Name: "default", Value: s.Token, User: "default", Role: RoleAdmin})
 	}
 	out = append(out, s.Tokens...)
 	return out
@@ -382,7 +420,7 @@ func (s Server) ClientToken() (Secret, error) {
 		return s.Token, nil
 	}
 	for _, t := range s.Tokens {
-		if !t.ReadOnly {
+		if !t.EffectiveReadOnly() {
 			return t.Value, nil
 		}
 	}
@@ -1290,6 +1328,11 @@ func (c *Config) validateTokens() error {
 		seen[name] = true
 		if _, err := t.Value.Resolve(); err != nil {
 			return fmt.Errorf("%s.value: %w（支持明文 / $ENV_NAME / file:/path）", prefix, err)
+		}
+		switch strings.TrimSpace(t.Role) {
+		case "", RoleAdmin, RoleMember, RoleViewer:
+		default:
+			return fmt.Errorf("%s.role 只能是 admin / member / viewer，当前为 %q", prefix, t.Role)
 		}
 		total++
 	}
