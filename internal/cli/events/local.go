@@ -135,6 +135,7 @@ func runLocal(ctx context.Context, db *store.Store, path string, opts options) e
 					ID:         r.ID,
 					At:         r.At.UnixMilli(),
 					Actor:      r.Actor,
+					Principal:  r.Principal,
 					Action:     r.Action,
 					TaskID:     string(r.TaskID),
 					SessionID:  string(r.SessionID),

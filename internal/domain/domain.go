@@ -257,6 +257,9 @@ type Approval struct {
 	RequestedAt time.Time
 	ResolvedAt  time.Time
 	Note        string
+	// ResolvedBy 是裁决人（用户名显示名，空 = 用户名未知或非用户裁决，如过期）。
+	// 只由裁决的 CAS 写入，不随普通 upsert 覆盖。
+	ResolvedBy string
 	// Hunks 是「只批了哪几块」的记录（0 起下标，空表示整份应用）。
 	// 裁决要跨进程读取，所以和 decision 一起落在 approvals 表。
 	Hunks []int
@@ -290,9 +293,12 @@ type Proposal struct {
 
 // AuditRecord 只追加、不更新。它是事后追责的唯一依据。
 type AuditRecord struct {
-	ID         int64
-	At         time.Time
-	Actor      string
+	ID    int64
+	At    time.Time
+	Actor string
+	// Principal 是操作人（用户名显示名）；空 = 旧数据或策略/系统类动作。
+	// Actor 枚举不变（user / policy / system），Principal 是附加列便于按人筛。
+	Principal  string
 	Action     string
 	ToolCallID ToolCallID
 	Detail     json.RawMessage

@@ -81,11 +81,12 @@ jiaoag events --follow -output /var/log/jiaoag/events.jsonl -action exec -action
 
 ```json
 {"kind":"event","ts":1795434241386,"session_id":"ses_x","seq":42,"task_id":"tsk_x","type":"tool.result","payload":{"tool":"read_file","ok":true}}
-{"kind":"audit","id":17,"at":1795434242000,"actor":"user","action":"exec.approved","task_id":"tsk_x","session_id":"ses_x","tool_call_id":"tc_1","detail":{"argv":["go","test"],"cwd":"/repo"}}
+{"kind":"audit","id":17,"at":1795434242000,"actor":"user","principal":"alice","action":"exec.approved","task_id":"tsk_x","session_id":"ses_x","tool_call_id":"tc_1","detail":{"argv":["go","test"],"cwd":"/repo"}}
 ```
 
 - **事件**：`seq` 是会话内序号（流式增量 `assistant.delta` 是 `seq=0` 的临时帧，不进日志但会实时出现）；`type` 与 `payload` 对应 `docs/design/agent-architecture.md` 里的事件表。
 - **审计**：`id` 全局单调，`action` 见 `docs/adr/0006` 与各功能文档（`exec.*`、`external.*`、`write.applied` / `write.auto` / `write.failed`、`tool.denied`、`context.compact*`）；`task_id` / `session_id` 由工具调用反查，**没有工具调用的审计这两项为空**（例如 `context.compact`）。
+- **操作人**：`actor` 仍是枚举（`user` / `policy` / `system`），不变；`principal` 是操作人的用户显示名（团队协作 #16）——人工动作（`actor=user`）取自任务所属会话的所有者；策略 / 系统类动作（`write.auto`、`exec.allow`、`context.compact`）`principal` 为空；旧数据的 `principal` 为空。审批的裁决人另记在 `approvals.resolved_by`（`approval.resolve` 带用户身份时写入）。文本格式显示为 `user(@alice)`。
 - `write.applied` 只在磁盘真的被改之后写一条，带 `path` / `base_hash` / `new_hash` / `bytes` / `decision`，是回答「谁在什么时候改了哪个文件」的直接依据；只应用了部分块时还带 `hunks` / `total_hunks` / `partial: true`，所以「批了哪几块」也能只靠审计回答。`write.failed` 记录落盘失败（例如权限、CAS 之后写文件报错）及原因。被拒绝的写入仍记 `tool.denied`，两条语义不重叠。`write.auto` 是工作区免审写入（ADR-0042）：`actor=policy`，detail 带 `auto: true` 与 `mode`（`workspace` / `tmp`），没有 `decision` 字段——没人裁决过；要单独统计「哪些改动没人看过」就查这一条。
 
 常用过滤：

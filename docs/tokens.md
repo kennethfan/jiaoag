@@ -44,7 +44,7 @@ server:
 - 冲突取严：同时写了 `read_only: true` 与 `role: admin`/`member`，生效角色是 `viewer`，不会静默放宽。
 - `Principal` 贯穿契约层：每个 `rpc.Service` 方法都拿得到 `TokenName`、`User`、`Role`、`ReadOnly`；进程内本地调用（TUI 内嵌）视为 `local` / `admin`，没有显示名。
 - 握手时（`hello` 帧）服务端把当前连接的 `user` 与 `role` 告诉客户端；TUI 状态行显示 `@user`（没有 `user` 时不显示），Web 顶栏同样显示 `@user` chip。
-- 审计与审批的具体归因字段（`audit.principal` / `approvals.resolved_by`）是下一张单的范围；本步只把身份带进 `Principal`。
+- 审计与审批归因：`audit.principal` 记录人工动作的操作人（会话所有者；策略/系统类动作留空），`approvals.resolved_by` 记录审批裁决人，`jiaoag events` 导出带 `principal`（见 `docs/observability.md`）。
 
 ## 权限矩阵
 

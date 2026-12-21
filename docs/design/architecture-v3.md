@@ -232,6 +232,7 @@ workspace:memory    MEMORY.md（主根 ≤8 KB；挂附加根时最多 16 KB，�
 | `background_procs` | 后台进程属主、状态与停止请求 |
 | `token_ratios` | 上下文预算估算系数（按 `provider/model`，ADR-0057） |
 | `server_tokens` | 访问令牌（只存 sha256、只读标记、轮换/吊销时间、`user` / `role`）与 `server_token_meta.version`（ADR-0060、ADR-0069） |
+| `audit.principal` / `approvals.resolved_by` | 审计的操作人（人工动作=会话所有者；策略/系统留空）与审批裁决人；`jiaoag events`、`audit.tail` 均导出（团队协作 #16） |
 
 连接串固定 `WAL + busy_timeout(5000) + foreign_keys(1) + _txlock=immediate`；写串行、读并发。迁移在 `store.Open` 内执行，遇 `SQLITE_BUSY` 自动重试（最长 30s），并校验 schema 与版本一致。
 

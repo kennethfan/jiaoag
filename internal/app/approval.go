@@ -92,6 +92,13 @@ func (a *App) pollApproval(ctx context.Context, id domain.ApprovalID) (agent.App
 // 的分工一致——「谁拥有这次调用，谁写它的结局」。重复裁决是幂等的空操作。
 func (a *App) ResolveApproval(ctx context.Context, sessionID domain.SessionID,
 	approvalID domain.ApprovalID, decision domain.Decision, note string, hunks ...int) error {
+	return a.ResolveApprovalBy(ctx, sessionID, approvalID, decision, note, "", hunks...)
+}
+
+// ResolveApprovalBy 是 ResolveApproval 的归因版本：resolvedBy 记下谁主动裁决的
+// （用户显示名，空表示调用方没有身份信息）。它会和裁决一起由 CAS 落库。
+func (a *App) ResolveApprovalBy(ctx context.Context, sessionID domain.SessionID,
+	approvalID domain.ApprovalID, decision domain.Decision, note, resolvedBy string, hunks ...int) error {
 
 	switch decision {
 	case domain.DecisionAllowOnce, domain.DecisionAllowSession, domain.DecisionDeny:
@@ -127,7 +134,7 @@ func (a *App) ResolveApproval(ctx context.Context, sessionID domain.SessionID,
 	// CAS 写库：两个进程同时裁决时只有一个成功，另一个按幂等处理。
 	// 返回 true 才轮得到写会话白名单，避免「别人批的」被重复记一次。
 	sticks, err := a.store.ResolveApprovalDecision(ctx, approvalID, decision,
-		domain.SourceUser, note, domain.Now(), hunks)
+		domain.SourceUser, note, resolvedBy, domain.Now(), hunks)
 	if err != nil {
 		return err
 	}

@@ -15,7 +15,7 @@ import (
 // 进程里，等待的协程靠轮询这张表拿到结果（ADR-0050）；因此这里不能用
 // 「读一次、判断没裁决、再写」的写法，那会让两个进程都以为自己赢了。
 func (s *Store) ResolveApprovalDecision(ctx context.Context, id domain.ApprovalID,
-	decision domain.Decision, source domain.ApprovalSource, note string,
+	decision domain.Decision, source domain.ApprovalSource, note, resolvedBy string,
 	at time.Time, hunks []int) (bool, error) {
 
 	if id == "" {
@@ -29,9 +29,9 @@ func (s *Store) ResolveApprovalDecision(ctx context.Context, id domain.ApprovalI
 	defer s.writeMu.Unlock()
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE approvals
-		    SET decision = ?, source = ?, resolved_at = ?, note = ?, hunks = ?
+		    SET decision = ?, source = ?, resolved_at = ?, note = ?, hunks = ?, resolved_by = ?
 		  WHERE id = ? AND decision = ''`,
-		string(decision), string(source), ts(at), note, raw, string(id))
+		string(decision), string(source), ts(at), note, raw, resolvedBy, string(id))
 	if err != nil {
 		return false, fmt.Errorf("store: 写入审批 %s 的裁决: %w", id, err)
 	}

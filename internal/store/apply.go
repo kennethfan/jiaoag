@@ -205,8 +205,8 @@ func insertAudit(ctx context.Context, tx *sql.Tx, record domain.AuditRecord) err
 		record.At = domain.Now()
 	}
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO audit(ts, actor, action, tool_call_id, detail) VALUES(?,?,?,?,?)`,
-		ts(record.At), record.Actor, record.Action, string(record.ToolCallID), string(record.Detail)); err != nil {
+		`INSERT INTO audit(ts, actor, action, tool_call_id, detail, principal) VALUES(?,?,?,?,?,?)`,
+		ts(record.At), record.Actor, record.Action, string(record.ToolCallID), string(record.Detail), record.Principal); err != nil {
 		return fmt.Errorf("store: 写入审计记录 %s: %w", record.Action, err)
 	}
 	return nil

@@ -68,7 +68,7 @@ func newObserveServer(t *testing.T) (*httptest.Server, domain.Session, domain.Ta
 		To:       domain.TaskRunning,
 		ToolCall: &call,
 		Audit: []domain.AuditRecord{
-			{Actor: "user", Action: "exec.approved", ToolCallID: call.ID, Detail: []byte(`{"argv":["go","test"]}`)},
+			{Actor: "user", Principal: "alice", Action: "exec.approved", ToolCallID: call.ID, Detail: []byte(`{"argv":["go","test"]}`)},
 			{Actor: "system", Action: "context.compact", Detail: []byte(`{"before_chars":4000}`)},
 		},
 		Events: []domain.Event{running},
@@ -140,7 +140,7 @@ func TestAuditTailExportsRecordsWithAttribution(t *testing.T) {
 		t.Fatalf("期望 2 条审计，得到 %d", len(p.Records))
 	}
 	first := p.Records[0]
-	if first.Action != "exec.approved" || first.TaskID != string(task.ID) || first.SessionID != string(sess.ID) {
+	if first.Action != "exec.approved" || first.TaskID != string(task.ID) || first.SessionID != string(sess.ID) || first.Principal != "alice" {
 		t.Fatalf("审计归属不对: %+v", first)
 	}
 	if first.At == 0 {

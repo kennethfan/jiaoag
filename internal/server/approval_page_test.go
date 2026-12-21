@@ -160,7 +160,7 @@ func TestApprovalStateAfterResolve(t *testing.T) {
 	ticket := issueTicket(t, secret, aid, sid, 10*time.Minute)
 
 	ctx := context.Background()
-	if _, err := db.ResolveApprovalDecision(ctx, aid, domain.DecisionDeny, domain.SourceUser, "手机上拒绝的", time.Now(), nil); err != nil {
+	if _, err := db.ResolveApprovalDecision(ctx, aid, domain.DecisionDeny, domain.SourceUser, "手机上拒绝的", "", time.Now(), nil); err != nil {
 		t.Fatalf("ResolveApprovalDecision: %v", err)
 	}
 

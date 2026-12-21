@@ -20,7 +20,7 @@ func (s *Store) RecentAudit(ctx context.Context, taskID domain.TaskID, limit int
 		limit = 500
 	}
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT a.id, a.ts, a.actor, a.action, a.tool_call_id, a.detail
+		`SELECT a.id, a.ts, a.actor, a.action, a.tool_call_id, a.detail, a.principal
 		 FROM audit a JOIN tool_calls tc ON tc.id = a.tool_call_id
 		 WHERE tc.task_id = ? ORDER BY a.id DESC LIMIT ?`, string(taskID), limit)
 	if err != nil {
@@ -31,14 +31,15 @@ func (s *Store) RecentAudit(ctx context.Context, taskID domain.TaskID, limit int
 	var out []domain.AuditRecord
 	for rows.Next() {
 		var (
-			record domain.AuditRecord
-			at     string
-			actor  string
-			action string
-			callID string
-			detail string
+			record    domain.AuditRecord
+			at        string
+			actor     string
+			action    string
+			callID    string
+			detail    string
+			principal string
 		)
-		if err := rows.Scan(&record.ID, &at, &actor, &action, &callID, &detail); err != nil {
+		if err := rows.Scan(&record.ID, &at, &actor, &action, &callID, &detail, &principal); err != nil {
 			return nil, fmt.Errorf("store: 扫描审计: %w", err)
 		}
 		parsed, err := parseTS(at)
@@ -47,6 +48,7 @@ func (s *Store) RecentAudit(ctx context.Context, taskID domain.TaskID, limit int
 		}
 		record.At = parsed
 		record.Actor = actor
+		record.Principal = principal
 		record.Action = action
 		record.ToolCallID = domain.ToolCallID(callID)
 		if detail != "" {
@@ -73,7 +75,7 @@ func (s *Store) ListAudit(ctx context.Context, afterID int64, limit int) ([]doma
 		limit = 500
 	}
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT a.id, a.ts, a.actor, a.action, COALESCE(a.tool_call_id,''), a.detail,
+		`SELECT a.id, a.ts, a.actor, a.action, COALESCE(a.tool_call_id,''), a.detail, a.principal,
 		        COALESCE(tc.task_id,''), COALESCE(t.session_id,'')
 		 FROM audit a
 		 LEFT JOIN tool_calls tc ON tc.id = a.tool_call_id
@@ -87,16 +89,17 @@ func (s *Store) ListAudit(ctx context.Context, afterID int64, limit int) ([]doma
 	var out []domain.AuditRecord
 	for rows.Next() {
 		var (
-			record  domain.AuditRecord
-			at      string
-			actor   string
-			action  string
-			callID  string
-			detail  string
-			taskID  string
-			session string
+			record    domain.AuditRecord
+			at        string
+			actor     string
+			action    string
+			callID    string
+			detail    string
+			principal string
+			taskID    string
+			session   string
 		)
-		if err := rows.Scan(&record.ID, &at, &actor, &action, &callID, &detail, &taskID, &session); err != nil {
+		if err := rows.Scan(&record.ID, &at, &actor, &action, &callID, &detail, &principal, &taskID, &session); err != nil {
 			return nil, fmt.Errorf("store: 扫描审计: %w", err)
 		}
 		parsed, err := parseTS(at)
@@ -105,6 +108,7 @@ func (s *Store) ListAudit(ctx context.Context, afterID int64, limit int) ([]doma
 		}
 		record.At = parsed
 		record.Actor = actor
+		record.Principal = principal
 		record.Action = action
 		record.ToolCallID = domain.ToolCallID(callID)
 		record.TaskID = domain.TaskID(taskID)

@@ -628,8 +628,13 @@ func (p *printer) audit(r protocol.AuditRecordPayload) {
 		return
 	}
 	if p.format == "text" {
+		actor := r.Actor
+		if r.Principal != "" {
+			// 文本里把操作人跟在 actor 后面：单看 user 不知道是谁。
+			actor += "(@" + r.Principal + ")"
+		}
 		p.emit(fmt.Sprintf("%s %-18s %8d  %s  %-8s %s  %s",
-			stamp(r.At), "audit:"+r.Action, r.ID, r.TaskID, r.Actor, r.ToolCallID, clip(r.Detail, 240)))
+			stamp(r.At), "audit:"+r.Action, r.ID, r.TaskID, actor, r.ToolCallID, clip(r.Detail, 240)))
 		return
 	}
 	line := struct {
@@ -637,12 +642,13 @@ func (p *printer) audit(r protocol.AuditRecordPayload) {
 		ID         int64           `json:"id"`
 		At         int64           `json:"at"`
 		Actor      string          `json:"actor"`
+		Principal  string          `json:"principal,omitempty"`
 		Action     string          `json:"action"`
 		TaskID     string          `json:"task_id,omitempty"`
 		SessionID  string          `json:"session_id,omitempty"`
 		ToolCallID string          `json:"tool_call_id,omitempty"`
 		Detail     json.RawMessage `json:"detail,omitempty"`
-	}{"audit", r.ID, r.At, r.Actor, r.Action, r.TaskID, r.SessionID, r.ToolCallID, r.Detail}
+	}{"audit", r.ID, r.At, r.Actor, r.Principal, r.Action, r.TaskID, r.SessionID, r.ToolCallID, r.Detail}
 	p.writeJSON(line)
 }
 

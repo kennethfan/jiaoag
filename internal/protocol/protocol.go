@@ -407,9 +407,11 @@ type AuditTailPayload struct {
 
 // AuditRecordPayload 是一条审计记录的线上表示。只读、不可改。
 type AuditRecordPayload struct {
-	ID         int64  `json:"id"`
-	At         int64  `json:"at"` // Unix 毫秒
-	Actor      string `json:"actor"`
+	ID    int64  `json:"id"`
+	At    int64  `json:"at"` // Unix 毫秒
+	Actor string `json:"actor"`
+	// Principal 是操作人显示名；空 = 旧数据或策略/系统类动作。
+	Principal  string `json:"principal,omitempty"`
 	Action     string `json:"action"`
 	TaskID     string `json:"task_id,omitempty"`
 	SessionID  string `json:"session_id,omitempty"`

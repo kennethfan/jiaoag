@@ -586,7 +586,7 @@ func (s *Store) PendingApprovalPayloads(ctx context.Context, sessionID domain.Se
 // GetApproval 按标识读取审批。不存在时返回 domain.ErrNotFound。
 func (s *Store) GetApproval(ctx context.Context, id domain.ApprovalID) (domain.Approval, error) {
 	row := s.db.QueryRowContext(ctx,
-		`SELECT id, task_id, tool_call_id, kind, risk, decision, source, requested_at, resolved_at, note, hunks
+		`SELECT id, task_id, tool_call_id, kind, risk, decision, source, requested_at, resolved_at, note, hunks, resolved_by
 		 FROM approvals WHERE id = ?`, string(id))
 	var (
 		a                   domain.Approval
@@ -596,9 +596,10 @@ func (s *Store) GetApproval(ctx context.Context, id domain.ApprovalID) (domain.A
 		note                string
 		requested, resolved string
 		rawHunks            string
+		resolvedBy          string
 	)
 	if err := row.Scan(&rawID, &task, &call, &kind, &risk, &decision, &source,
-		&requested, &resolved, &note, &rawHunks); err != nil {
+		&requested, &resolved, &note, &rawHunks, &resolvedBy); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return domain.Approval{}, fmt.Errorf("store: 审批 %s: %w", id, domain.ErrNotFound)
 		}
@@ -612,6 +613,7 @@ func (s *Store) GetApproval(ctx context.Context, id domain.ApprovalID) (domain.A
 	a.Decision = domain.Decision(decision)
 	a.Source = domain.ApprovalSource(source)
 	a.Note = note
+	a.ResolvedBy = resolvedBy
 	var err error
 	if a.RequestedAt, err = parseTS(requested); err != nil {
 		return domain.Approval{}, err

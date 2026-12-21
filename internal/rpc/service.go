@@ -391,8 +391,8 @@ func (c *Core) ApprovalResolve(ctx context.Context, p Principal, in protocol.App
 	if err := c.requireSessionOwner(ctx, p, in.SessionID, protocol.TypeApprovalResolve); err != nil {
 		return err
 	}
-	if err := c.app.ResolveApproval(ctx, domain.SessionID(in.SessionID),
-		domain.ApprovalID(in.ApprovalID), domain.Decision(in.Decision), in.Note, in.Hunks...); err != nil {
+	if err := c.app.ResolveApprovalBy(ctx, domain.SessionID(in.SessionID),
+		domain.ApprovalID(in.ApprovalID), domain.Decision(in.Decision), in.Note, p.User, in.Hunks...); err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
 			return notFound(err)
 		}
@@ -687,6 +687,7 @@ func auditRecordPayload(r domain.AuditRecord) protocol.AuditRecordPayload {
 		ID:         r.ID,
 		At:         r.At.UnixMilli(),
 		Actor:      r.Actor,
+		Principal:  r.Principal,
 		Action:     r.Action,
 		TaskID:     string(r.TaskID),
 		SessionID:  string(r.SessionID),

@@ -260,6 +260,7 @@ func (a *App) newAgent(sess domain.Session, deps *RuntimeDeps, requested []strin
 		MaxRounds:      deps.MaxRounds,
 		WriteApproval:  deps.WriteApproval,
 		Mode:           string(sess.Mode),
+		User:           sess.Owner,
 		ContextBudget:  deps.ContextBudget,
 		TokenRatio:     initialRatio,
 		OnTokenRatio: func(r float64) {

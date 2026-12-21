@@ -35,3 +35,15 @@
 - 独立用户表 + 成员管理：改动更大，单机/小团队不必要。
 - 直接把 `read_only` 改名成 `scope`：会破坏旧配置，不取值。
 - 角色放在数据库外（配置独有）：与「令牌以库为准」冲突，易出现两套真相。
+
+## 补充（v2.95，团队协作 #16）：审计与审批归因落地
+
+- `audit` 表新增 `principal` 列（用户显示名）：人工来源（`actor=user`）的审计在写入时由
+  agent 按会话所有者填入；策略 / 系统类动作（`write.auto`、`exec.allow`、`context.compact`）
+  与旧数据留空。`actor` 枚举不变。
+- `approvals` 表新增 `resolved_by` 列：只在裁决的 CAS 成功时写入调用者 `Principal.User`
+  （用户名空则留空），失败的重复裁决不覆盖。
+- `jiaoag events` 导出的审计 JSONL 增加 `principal` 字段（文本格式显示 `user(@alice)`）；
+  `audit.tail` 协议载荷同步增加。
+- 已知边界：任务级审计的操作人取自会话所有者（共享会话只读，唯一写者就是所有者）；
+  审批票据没有用户身份，`resolved_by` 为空。

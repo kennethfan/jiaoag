@@ -138,6 +138,10 @@ type Options struct {
 	// Mode 是会话工作模式（plan / work / code）。它只决定两件事：宿主给了
 	// 哪些工具（由调用方裁剪），以及这里追加哪一层提示。空串与 work 等价。
 	Mode string
+	// User 是这条任务的操作人显示名（会话所有者；空 = 未绑定用户的旧环境）。
+	// 人工来源（actor=user）的审计记录会填上它作为 principal；策略/系统类
+	// 审计留空。它不影响权限判定。
+	User string
 }
 
 // Agent 执行单个任务。多个任务可以并发使用同一个 Agent（无可变状态）。
@@ -595,6 +599,15 @@ func (a *Agent) finish(ctx context.Context, task domain.Task, to domain.TaskStat
 
 func (a *Agent) record(ctx context.Context, task domain.Task, tr domain.Transition) error {
 	tr.TaskID = task.ID
+	// 审计归因：人工来源（actor=user）的记录填上操作人（会话所有者）；策略 /
+	// 系统类动作不是某个人做的，principal 留空（ADR-0069 的落地点）。
+	if a.opts.User != "" {
+		for i := range tr.Audit {
+			if tr.Audit[i].Principal == "" && tr.Audit[i].Actor == string(domain.SourceUser) {
+				tr.Audit[i].Principal = a.opts.User
+			}
+		}
+	}
 	if err := a.opts.Recorder.Record(ctx, tr); err != nil {
 		return recordError{err: err}
 	}

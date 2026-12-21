@@ -115,7 +115,7 @@ type Store interface {
 	ServerTokens(ctx context.Context) ([]store.ServerToken, error)
 	ServerTokenVersion(ctx context.Context) (int64, error)
 	ResolveApprovalDecision(ctx context.Context, id domain.ApprovalID,
-		decision domain.Decision, source domain.ApprovalSource, note string,
+		decision domain.Decision, source domain.ApprovalSource, note, resolvedBy string,
 		at time.Time, hunks []int) (bool, error)
 	// PruneSessionApprovals 删除已过期的授权，返回删除条数。
 	PruneSessionApprovals(ctx context.Context, now time.Time) (int64, error)

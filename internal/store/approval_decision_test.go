@@ -44,12 +44,12 @@ func TestResolveApprovalDecisionIsCAS(t *testing.T) {
 	_, id := seedApproval(t, db)
 
 	ok, err := db.ResolveApprovalDecision(ctx, id, domain.DecisionAllowOnce,
-		domain.SourceUser, "只批第二块", domain.Now(), []int{1})
+		domain.SourceUser, "只批第二块", "alice", domain.Now(), []int{1})
 	if err != nil || !ok {
 		t.Fatalf("第一次裁决 = %v, %v；期望成功", ok, err)
 	}
 	again, err := db.ResolveApprovalDecision(ctx, id, domain.DecisionDeny,
-		domain.SourceUser, "", domain.Now(), nil)
+		domain.SourceUser, "", "bob", domain.Now(), nil)
 	if err != nil {
 		t.Fatalf("第二次裁决报错: %v", err)
 	}
@@ -75,6 +75,10 @@ func TestResolveApprovalDecisionIsCAS(t *testing.T) {
 	}
 	if approval.ResolvedAt.IsZero() {
 		t.Fatal("resolved_at 没有落库")
+	}
+	// 裁决人取自第一次成功的 CAS；后来失败的第二次不能覆盖它。
+	if approval.ResolvedBy != "alice" {
+		t.Fatalf("resolved_by = %q，期望 alice（第二次 CAS 失败不应覆盖）", approval.ResolvedBy)
 	}
 }
 
