@@ -180,9 +180,11 @@ SubmitTaskWith
 builtin:core        身份、变量、工作方式、{{tools}}
 host:mode           工作模式提示（plan / code 才有；work 不加层）
 user:skills         技能索引（名字 + ≤120 字描述）
-user:skill:<name>   用户点名的技能正文（最多 96 KB）
+team:<relpath>      团队资产目录 prompts/*.md（team.dir，跨项目共享，ADR-0071）
 project:*           AGENTS.md 与 .jiaoag/prompts/*.md（主根 + 附加根，需一次内容摘要确认）
+user:skill:<name>   用户点名的技能正文（最多 96 KB）
 session:prompt      会话级附加提示（sessions.prompt_append，用户自己写的，≤4096 字）
+team:memory         team.dir/memory.md（≤8 KB）
 workspace:memory    MEMORY.md（主根 ≤8 KB；挂附加根时最多 16 KB，分 ### 别名 段）
 ```
 
@@ -191,7 +193,8 @@ workspace:memory    MEMORY.md（主根 ≤8 KB；挂附加根时最多 16 KB，�
 - 消息历史每轮从事件重建，只认 4 类事件：`task.queued` / `assistant.message` / `tool.result` / `context.compacted`。
 - 会话提示由 `/prompt` 或 `jiaoag sessions prompt` 设置，粘性生效、只影响之后的任务（ADR-0062）。
 - 会话工作模式（`sessions.mode`，ADR-0068）：`plan` 只装只读内置工具（写入/命令/后台进程/remember/插件来源都不装，MCP 保留），`code` 工具同 `work` 但提示要求直接动手并自测；三档都不放宽审批。切换走 `session.mode`，落 `session.updated` 事件。
-- 技能、项目提示、会话提示、记忆都进 `prompt.Hash`，任务提交时冻结为 `system_prompt_hash`；与工具注册表、规则集、后端名合成 `extensions_digest`。
+- 团队资产（`team.dir`）：提示/技能/记忆分别以 `team:*`、团队技能目录（优先级 机器 < 团队 < 项目）、`team:memory` 进入上下文；资产摘要计入任务指纹与 `/status`「团队资产」行（ADR-0071）。
+- 技能、团队提示/记忆、项目提示、会话提示、记忆都进 `prompt.Hash`，任务提交时冻结为 `system_prompt_hash`；与工具注册表、规则集、后端名合成 `extensions_digest`。
 - 附加根的项目级扩展与主根一起确认（ADR-0055）：提示与记忆主根在前、共享总预算；技能与 MCP 主根在后（同名胜出）。
 
 ---

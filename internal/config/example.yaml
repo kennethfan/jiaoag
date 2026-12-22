@@ -66,6 +66,11 @@ project:
   # 仓库是别人写的代码，所以默认不信任（ADR-0025）。
   mode: ask
 
+team:
+  # 跨项目的团队资产目录（团队协作 #18，ADR-0071）：prompts/*.md、skills/<name>/SKILL.md、
+  # memory.md。通常是团队 git 仓库；不配置则不加载。优先级：机器 < 团队 < 项目。
+  # dir: ~/agent/team-config
+
 exec:
   # direct：宿主直连（默认）。sandbox：macOS 用 sandbox-exec，Linux 用 bwrap。
   # 降级必须显式，不会静默回退（ADR-0011）：sandbox 探测失败会直接启动报错。

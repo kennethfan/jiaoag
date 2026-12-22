@@ -93,6 +93,28 @@ func statusRows(in protocol.RuntimeInfoPayload) [][2]string {
 	if in.ProjectMode != "" {
 		add("项目扩展", in.ProjectMode)
 	}
+	if in.TeamDir != "" {
+		v := abbrevPath(in.TeamDir)
+		var parts []string
+		if in.TeamPrompts > 0 {
+			parts = append(parts, fmt.Sprintf("提示 %d 个", in.TeamPrompts))
+		}
+		if in.TeamSkills > 0 {
+			parts = append(parts, fmt.Sprintf("技能 %d 个", in.TeamSkills))
+		}
+		if in.TeamMemory {
+			parts = append(parts, "记忆 1 份")
+		}
+		if len(parts) > 0 {
+			v += " · " + strings.Join(parts, " · ")
+		}
+		if in.TeamDigest != "" {
+			v += " · " + shortHash(in.TeamDigest)
+		}
+		add("团队资产", v)
+	} else {
+		add("团队资产", "未配置")
+	}
 	budget := make([]string, 0, 3)
 	if in.MaxRounds > 0 {
 		budget = append(budget, fmt.Sprintf("%d 轮", in.MaxRounds))

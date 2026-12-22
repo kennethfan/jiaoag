@@ -602,6 +602,13 @@ type RuntimeInfoPayload struct {
 	WriteApproval string `json:"write_approval,omitempty"`
 	ProjectMode   string `json:"project_mode,omitempty"`
 
+	// 团队资产（team.dir，ADR-0071）：未配置时 TeamDir 为空。
+	TeamDir     string `json:"team_dir,omitempty"`
+	TeamPrompts int    `json:"team_prompts,omitempty"`
+	TeamSkills  int    `json:"team_skills,omitempty"`
+	TeamMemory  bool   `json:"team_memory,omitempty"`
+	TeamDigest  string `json:"team_digest,omitempty"`
+
 	MaxRounds           int    `json:"max_rounds"`
 	MaxConcurrentTasks  int    `json:"max_concurrent_tasks,omitempty"`
 	ContextBudgetTokens int    `json:"context_budget_tokens,omitempty"`

@@ -8,7 +8,7 @@
 - 实施计划：`docs/plans/v1.md`
 - 真实 provider 端到端验收：`docs/real-provider-e2e.md`
 
-能力和运维各有一份专题文档：`docs/tui.md`（界面与键位）、`docs/tls.md`、`docs/tokens.md`、`docs/observability.md`、`docs/sandbox.md`、`docs/mcp.md`、`docs/plugins.md`、`docs/skills.md`、`docs/project-extensions.md`、`docs/multi-root.md`、`docs/context-compaction.md`、`docs/memory.md`、`docs/restart-resume.md`、`docs/notifications.md`、`docs/policy-feed.md`、`docs/local-shell.md`、`docs/sessions.md`、`docs/web.md`、`docs/write-approval.md`、`docs/allowances.md`（本会话放行的范围与撤销）、`docs/commands.md`（命令白名单与后台任务）、`docs/config.md`（配置查看与修改）、`docs/retention.md`（数据保留与清理）、`docs/session-prompt.md`（会话级附加提示）、`docs/mobile-approval.md`（手机审批链接）、`docs/im-approval.md`（飞书/钉钉/企业微信里点按钮审批）。分层、契约、多运行时与扩展点的完整说明见 `docs/design/architecture-v3.md`。还剩哪些工作、哪些明确不做，见 `docs/roadmap.md`。
+能力和运维各有一份专题文档：`docs/tui.md`（界面与键位）、`docs/tls.md`、`docs/tokens.md`、`docs/observability.md`、`docs/sandbox.md`、`docs/mcp.md`、`docs/plugins.md`、`docs/skills.md`、`docs/project-extensions.md`、`docs/multi-root.md`、`docs/team-assets.md`、`docs/context-compaction.md`、`docs/memory.md`、`docs/restart-resume.md`、`docs/notifications.md`、`docs/policy-feed.md`、`docs/local-shell.md`、`docs/sessions.md`、`docs/web.md`、`docs/write-approval.md`、`docs/allowances.md`（本会话放行的范围与撤销）、`docs/commands.md`（命令白名单与后台任务）、`docs/config.md`（配置查看与修改）、`docs/retention.md`（数据保留与清理）、`docs/session-prompt.md`（会话级附加提示）、`docs/mobile-approval.md`（手机审批链接）、`docs/im-approval.md`（飞书/钉钉/企业微信里点按钮审批）。分层、契约、多运行时与扩展点的完整说明见 `docs/design/architecture-v3.md`。还剩哪些工作、哪些明确不做，见 `docs/roadmap.md`。
 
 ## 构建
 
@@ -336,6 +336,7 @@ make demo-mcp
 | v2.93 | 每用户令牌与角色：`server.tokens[]` 加 `user`/`role`（admin/member/viewer），`Principal` 贯穿契约层，hello 回身份（ADR-0069） | ✅ |
 | v2.94 | 会话只读共享：默认私有，`/share` 后同工作区成员只读订阅事件；非所有者写命令 forbidden，撤回共享断开旁观者（ADR-0070） | ✅ |
 | v2.95 | 审计归因：`audit.principal` 与 `approvals.resolved_by` 落库，`jiaoag events` / `audit.tail` 导出带操作人；`actor` 枚举不变 | ✅ |
+| v2.96 | 团队资产 `team.dir`：加载 prompts/skills/memory.md（机器 < 团队 < 项目），进系统提示与扩展指纹，`/status` 显示摘要（ADR-0071） | ✅ |
 
 ## 安全边界
 

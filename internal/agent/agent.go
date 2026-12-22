@@ -115,6 +115,12 @@ type Options struct {
 	// ProjectPrompts 是工作区里的项目提示（AGENTS.md、.jiaoag/prompts/*.md），
 	// 已通过信任确认；排在技能索引之后、点名技能之前，只能追加不能覆盖核心。
 	ProjectPrompts []prompt.Layer
+	// TeamPrompts 是团队资产目录（team.dir）里的提示片段（ADR-0071）。它比项目
+	// 提示更通用（跨项目共享），排在技能索引之后、项目提示之前，只能追加。
+	TeamPrompts []prompt.Layer
+	// TeamMemory 是团队记忆（team.dir/memory.md）正文；作为 team:memory 层
+	// 排在工作区记忆之前（项目级更具体，更靠后）。
+	TeamMemory string
 	// SessionPrompt 是这个会话的附加要求（用户自己写的，存在 sessions.prompt_append）。
 	// 排在项目提示之后、记忆之前：它比仓库约定更贴近本次工作，但同样只是追加。
 	SessionPrompt string
@@ -683,6 +689,10 @@ func (a *Agent) system() (prompt.Result, error) {
 			Text:   index,
 		})
 	}
+	for _, layer := range a.opts.TeamPrompts {
+		// 团队提示排在项目提示之前：团队是跨项目默认，项目可以补充/覆盖它。
+		layers = append(append([]prompt.Layer(nil), layers...), layer)
+	}
 	for _, layer := range a.opts.ProjectPrompts {
 		// 项目提示排在技能索引之后：它描述「这个仓库怎么工作」，同样只能
 		// 追加在核心之后。来源带文件路径，审计里能看出是哪份文件给的。
@@ -704,6 +714,13 @@ func (a *Agent) system() (prompt.Result, error) {
 		layers = append(append([]prompt.Layer(nil), layers...), prompt.Layer{
 			Source: "session:prompt",
 			Text:   "本会话的附加要求（由用户设置，只约束这个会话）：\n\n" + text,
+		})
+	}
+	if text := strings.TrimSpace(a.opts.TeamMemory); text != "" {
+		// 团队记忆与工作区记忆各占一层：来源不同、可追溯，项目记忆排在后面。
+		layers = append(append([]prompt.Layer(nil), layers...), prompt.Layer{
+			Source: "team:memory",
+			Text:   "## 团队记忆（team.dir/memory.md）\n\n" + text,
 		})
 	}
 	if section := memory.Section(a.opts.Memory); section != "" {

@@ -36,6 +36,7 @@ import (
 	serverpkg "github.com/kennethfan/jiaoag/internal/server"
 	"github.com/kennethfan/jiaoag/internal/skills"
 	"github.com/kennethfan/jiaoag/internal/store"
+	"github.com/kennethfan/jiaoag/internal/team"
 	ticketpkg "github.com/kennethfan/jiaoag/internal/ticket"
 	"github.com/kennethfan/jiaoag/internal/tools"
 	"github.com/kennethfan/jiaoag/internal/version"
@@ -567,6 +568,7 @@ func runtimeDeps(cfg *config.Config, log *slog.Logger, backend execpkg.Backend, 
 		WriteApproval:      cfg.Agent.WriteApprovalMode(),
 		Memory:             cfg.Agent.MemoryEnabled(),
 		SkillDirs:          cfg.Agent.SkillDirsFor(),
+		TeamDir:            cfg.Team.Dir,
 		ProjectMode:        cfg.Project.Mode,
 		Logger:             log,
 	}
@@ -872,11 +874,27 @@ func describeRuntime(cfg *config.Config, kind, runtimeID string, ruleset *perm.R
 		Plugins:             len(pluginServers(cfg)),
 		DBPath:              cfg.Storage.DBPath,
 	}
+	// 团队资产：未配置时 TeamDir 为空，界面显示「未配置」；配置了就读一次摘要。
+	skillDirs := cfg.Agent.SkillDirsFor()
+	if cfg.Team.Dir != "" {
+		info.TeamDir = cfg.Team.Dir
+		assets, terr := team.Discover(cfg.Team.Dir)
+		if terr != nil {
+			log.Warn("读取团队资产失败", "dir", cfg.Team.Dir, "error", terr)
+		}
+		if assets != nil {
+			info.TeamPrompts = len(assets.Prompts)
+			info.TeamSkills = len(assets.SkillNames())
+			info.TeamMemory = assets.Memory != ""
+			info.TeamDigest = assets.Digest
+			skillDirs = append(append([]string(nil), skillDirs...), assets.SkillDirs...)
+		}
+	}
 	ws, err := workspace.New(wd)
 	if err != nil {
 		return info
 	}
-	catalog, errs := skills.Load(cfg.Agent.SkillDirsFor(), wd)
+	catalog, errs := skills.Load(skillDirs, wd)
 	for _, e := range errs {
 		log.Warn("技能库部分不可用", "err", e)
 	}

@@ -65,6 +65,8 @@ type RuntimeDeps struct {
 	// SkillDirs 是技能包目录（`~` 已展开的写法或工作区相对路径）；非空时
 	// 把索引注入系统提示并注册 skill 工具。
 	SkillDirs []string
+	// TeamDir 是团队资产目录（team.dir，已展开）；空表示未配置。
+	TeamDir string
 	// Notify 是提交后的旁路回调（webhook 通知）；nil 表示不发通知。
 	Notify func(domain.Event)
 	// ProjectMode 控制工作区级扩展（AGENTS.md、.jiaoag/、.agents/skills）：
@@ -192,9 +194,13 @@ func (a *App) newAgent(sess domain.Session, deps *RuntimeDeps, requested []strin
 	// 项目级扩展来自仓库，可能不是自己写的：未确认时整体跳过（ADR-0025）。
 	// 主根与附加根一起发现、一起确认（ADR-0055）。
 	proj := a.loadProject(ws.Root(), sess.Roots, deps)
+	// 团队资产（team.dir）是本机配置的可信目录，不需要交互确认（ADR-0071）；
+	// 加载出错只告警并尽量用能读的部分，不让任务失败。
+	teamAssets := loadTeam(deps.TeamDir, deps.Logger)
 	// 技能是增强不是前提：目录读不了就只是没有技能可用。
+	// 优先级：机器级 < 团队 < 项目（后加载者胜，见 skills.Load）。
 	var catalog *skills.Catalog
-	if dirs := joinProjectSkillDirs(deps.SkillDirs, proj); len(dirs) > 0 {
+	if dirs := joinProjectSkillDirs(appendTeamSkillDirs(deps.SkillDirs, teamAssets), proj); len(dirs) > 0 {
 		loaded, errs := skills.Load(dirs, ws.Root())
 		for _, err := range errs {
 			deps.Logger.Warn("加载技能失败，已跳过", "error", err)
@@ -256,6 +262,8 @@ func (a *App) newAgent(sess domain.Session, deps *RuntimeDeps, requested []strin
 		SkillsIndex:    catalog.Section(),
 		SkillBodies:    bodies,
 		ProjectPrompts: projectLayers(proj),
+		TeamPrompts:    teamLayers(teamAssets),
+		TeamMemory:     teamMemory(teamAssets),
 		SessionPrompt:  sess.PromptAppend,
 		MaxRounds:      deps.MaxRounds,
 		WriteApproval:  deps.WriteApproval,

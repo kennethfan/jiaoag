@@ -40,6 +40,13 @@ type Config struct {
 	IM        IM         `yaml:"im"`
 	Plugins   Plugins    `yaml:"plugins"`
 	Project   Project    `yaml:"project"`
+	Team      Team       `yaml:"team"`
+}
+
+// Team 是跨项目的团队资产目录（team.dir，ADR-0071）：一个可选的目录（通常
+// 是团队 git 仓库），里面放 prompts/、skills/、memory.md。不配置时行为与今天一致。
+type Team struct {
+	Dir string `yaml:"dir"`
 }
 
 // IM 让审批可以被聊天里的一次点击完成（ADR-0064）。
@@ -1405,6 +1412,9 @@ func (c *Config) validateCommon() error {
 	if err := c.validatePolicyFeed(); err != nil {
 		return err
 	}
+	if err := c.validateTeam(); err != nil {
+		return err
+	}
 	for name, p := range map[string]string{"storage.db_path": c.Storage.DBPath, "storage.output_dir": c.Storage.OutputDir} {
 		if p == "" {
 			return fmt.Errorf("%s 不能为空", name)
@@ -1504,5 +1514,33 @@ func WriteExample(path string) error {
 	if err := os.WriteFile(p, exampleYAML, 0o600); err != nil {
 		return fmt.Errorf("写入样例配置失败: %w", err)
 	}
+	return nil
+}
+
+// validateTeam 校验团队资产目录：配置了就必须存在、是目录且可读，并把 ~ 展开
+// 写回配置（与 storage 路径同一口径）。首次启动的配置校验失败即报错，不静默跳过。
+func (c *Config) validateTeam() error {
+	raw := strings.TrimSpace(c.Team.Dir)
+	if raw == "" {
+		c.Team.Dir = ""
+		return nil
+	}
+	expanded, err := ExpandHome(raw)
+	if err != nil {
+		return fmt.Errorf("team.dir: %w", err)
+	}
+	info, err := os.Stat(expanded)
+	if err != nil {
+		return fmt.Errorf("team.dir 不存在或无法访问: %w", err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("team.dir 不是目录: %s", expanded)
+	}
+	f, err := os.Open(expanded)
+	if err != nil {
+		return fmt.Errorf("team.dir 无法读取: %w", err)
+	}
+	_ = f.Close()
+	c.Team.Dir = expanded
 	return nil
 }
