@@ -132,3 +132,26 @@ func (s *Store) AuditHead(ctx context.Context) (int64, error) {
 	}
 	return head, nil
 }
+
+// AppendAudit 追加一条不隶属任何任务/工具调用的审计记录（如人工直接追加
+// 团队记忆）。任务内产生的审计仍由 Apply 在状态迁移事务里写入。
+func (s *Store) AppendAudit(ctx context.Context, record domain.AuditRecord) error {
+	if record.Action == "" {
+		return fmt.Errorf("store: 审计记录缺少 action")
+	}
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: 开始事务: %w", err)
+	}
+	defer tx.Rollback()
+	if err := insertAudit(ctx, tx, record); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: 提交审计事务: %w", err)
+	}
+	return nil
+}

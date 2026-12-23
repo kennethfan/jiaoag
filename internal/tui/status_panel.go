@@ -112,6 +112,8 @@ func statusRows(in protocol.RuntimeInfoPayload) [][2]string {
 			v += " · " + shortHash(in.TeamDigest)
 		}
 		add("团队资产", v)
+	} else if in.TeamMemory {
+		add("团队资产", ".jiaoag/memory/team.md · 记忆 1 份")
 	} else {
 		add("团队资产", "未配置")
 	}

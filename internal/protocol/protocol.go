@@ -39,6 +39,8 @@ const (
 	TypeSessionMode         = "session.mode"          // C→S，切换 plan/work/code
 	TypeSessionModeSet      = "session.mode.set"      // S→C
 	TypeSessionShare        = "session.share"         // C→S，只读共享开关（同工作区可见）
+	TypeTeamRemember        = "team.remember"         // C→S，显式追加一条团队记忆（ADR-0071）
+	TypeTeamRemembered      = "team.remembered"       // S→C
 	TypeSessionDelete       = "session.delete"        // C→S
 	TypeSessionDeleted      = "session.deleted"       // S→C
 	TypeProviderModels      = "provider.models"       // C→S：列出该会话供应商的可用模型
@@ -193,6 +195,19 @@ type SessionPromptPayload struct {
 type SessionSharePayload struct {
 	SessionID string `json:"session_id"`
 	Shared    bool   `json:"shared"`
+}
+
+// TeamRememberPayload 由人类显式追加一条团队记忆（TUI /team-remember）。
+// 回执用 team.remembered 帧；只读令牌与非会话所有者会被拒绝。
+type TeamRememberPayload struct {
+	SessionID string `json:"session_id"`
+	Text      string `json:"text"`
+}
+
+// TeamRememberedPayload 是 team.remember 的回执：追加到了哪个文件、写入的条目。
+type TeamRememberedPayload struct {
+	Path  string `json:"path"`
+	Entry string `json:"entry"`
 }
 
 // SessionModePayload 切换会话的工作模式（ADR-0068）。

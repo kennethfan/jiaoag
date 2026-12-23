@@ -595,7 +595,7 @@ func builtinTools(ws *workspace.Workspace, env tools.RuntimeEnv, cfg *config.Con
 			tools.NewReadOutput(env), tools.NewStopCommand(env))
 	}
 	if !plan && cfg.Agent.MemoryEnabled() {
-		base = append(base, tools.NewRemember(ws))
+		base = append(base, tools.NewRememberWithTeam(ws, cfg.Team.Dir))
 	}
 	// 技能索引与工具同源：catalog 由 app 按工作区加载后经 env 传进来。
 	if env.Skills != nil {
@@ -888,6 +888,15 @@ func describeRuntime(cfg *config.Config, kind, runtimeID string, ruleset *perm.R
 			info.TeamMemory = assets.Memory != ""
 			info.TeamDigest = assets.Digest
 			skillDirs = append(append([]string(nil), skillDirs...), assets.SkillDirs...)
+		}
+	}
+	if cfg.Team.Dir == "" && wd != "" {
+		// 未配置 team.dir 时团队记忆落在项目内 .jiaoag/memory/team.md；
+		// 这里只探测是否存在，供 /status 显示。
+		if _, exists, terr := team.ReadMemory(wd, team.ProjectMemoryRel); terr != nil {
+			log.Warn("读取项目团队记忆失败", "error", terr)
+		} else if exists {
+			info.TeamMemory = true
 		}
 	}
 	ws, err := workspace.New(wd)

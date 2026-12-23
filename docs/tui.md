@@ -36,6 +36,14 @@
 
 命令：`/share`（共享）、`/unshare`（撤回）；两者也出现在 `/` 补全与 `?` 帮助面板里。
 
+## 团队记忆（/team-remember）
+
+`/team-remember <内容>` 直接追加一条团队记忆，不弹审批面板（显式命令即授权）；复用
+`remember` 工具的校验与 CAS，并记独立审计 `team.memory.remember`（含会话与用户）。落点：配了
+`team.dir` 写 `<team.dir>/memory.md`，否则写工作区 `.jiaoag/memory/team.md`；回执显示
+「已追加到 <路径>：<条目>」。只读共享视图里该命令会被拦下并提示。模型自己提升团队记忆仍走
+`remember` 工具的 `target: "team"` + diff 审批（见 `docs/team-assets.md`）。
+
 ## 工作模式（plan / work / code）
 
 会话有一个工作档位，`/mode plan|work|code` 或 `shift+tab` 切换（循环顺序 work → code → plan

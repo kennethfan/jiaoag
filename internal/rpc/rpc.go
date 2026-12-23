@@ -85,6 +85,7 @@ type Service interface {
 	SessionPrompt(ctx context.Context, p Principal, in protocol.SessionPromptPayload) (protocol.SessionPayload, error)
 	SessionMode(ctx context.Context, p Principal, in protocol.SessionModePayload) (protocol.SessionPayload, error)
 	SessionShare(ctx context.Context, p Principal, in protocol.SessionSharePayload) (protocol.SessionPayload, error)
+	TeamRemember(ctx context.Context, p Principal, in protocol.TeamRememberPayload) (protocol.TeamRememberedPayload, error)
 	SessionDelete(ctx context.Context, p Principal, in protocol.SessionDeletePayload) error
 	SessionList(ctx context.Context, p Principal) (protocol.SessionListResultPayload, error)
 

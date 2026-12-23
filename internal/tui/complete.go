@@ -38,6 +38,7 @@ var commandHints = []commandHint{
 	{name: "/share", usage: "", desc: "只读共享当前会话（同工作区可见）"},
 	{name: "/unshare", usage: "", desc: "撤回当前会话的共享"},
 	{name: "/prompt", usage: "[要求]", desc: "本会话的附加系统提示（不带参数看当前值）"},
+	{name: "/team-remember", usage: "[内容]", desc: "追加一条团队记忆（直接写入，带审计）"},
 	{name: "/trust", usage: "", desc: "信任并加载项目级扩展（AGENTS.md / .jiaoag）"},
 	{name: "/untrust", usage: "", desc: "撤销信任，不再加载项目级扩展"},
 	{name: "/exit", usage: "", desc: "退出（等同 ctrl+c，/quit 同义）"},

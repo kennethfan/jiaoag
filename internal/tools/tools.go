@@ -95,6 +95,9 @@ type Change struct {
 	// Truncated 表示 diff 超过 patch.MaxDiffBytes 被截断：审批面板要提示用户
 	// 「你看到的不是全部」，不能让人盲批一份没看全的改动。
 	Truncated bool
+	// RequireApproval 强制走人工审批，不受 write_approval=off/workspace 与
+	// 临时目录免审影响：团队记忆（ADR-0071）必须由人看过 diff 才落盘。
+	RequireApproval bool
 }
 
 // External 描述一次由宿主之外执行的工具调用。

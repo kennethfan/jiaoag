@@ -129,6 +129,13 @@ func (t *localTransport) Send(env protocol.Envelope) error {
 			out, err = t.svc.SessionPrompt(ctx, t.pr, p)
 			err = t.finish(err, protocol.TypeSessionPrompted, out, out.ID)
 		}
+	case protocol.TypeTeamRemember:
+		var p protocol.TeamRememberPayload
+		if err = env.Decode(&p); err == nil {
+			var out protocol.TeamRememberedPayload
+			out, err = t.svc.TeamRemember(ctx, t.pr, p)
+			err = t.finish(err, protocol.TypeTeamRemembered, out, p.SessionID)
+		}
 	case protocol.TypeSessionDelete:
 		var p protocol.SessionDeletePayload
 		if err = env.Decode(&p); err == nil {

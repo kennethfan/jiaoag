@@ -29,6 +29,19 @@ agent 每个任务都从会话事件重建上下文，会话之间不共享历�
 
 模型不能整文件覆盖记忆，只能追加。用户可以直接编辑 `MEMORY.md`，不受审批约束。
 
+## 团队记忆
+
+跨项目的团队长期约定另有团队记忆（`docs/team-assets.md`，ADR-0071）：
+
+- 配了 `team.dir`：读 `<team.dir>/memory.md`；未配置时读工作区 `.jiaoag/memory/team.md`（两者不叠加）。
+  作为独立 `team:memory` 层注入，排在工作区 `MEMORY.md` 之前。格式与 `MEMORY.md` 相同（每条一行，≤8 KB）。
+- 模型显式提升用 `remember` 工具的 `target: "team"`（默认 `"project"` 仍写工作区 `MEMORY.md`）。
+  仍产出 diff → 审批 → CAS，且团队目标强制人工审批（不受 `write_approval=off`/临时目录免审影响）。
+- 人类直接追加用 TUI `/team-remember <内容>`：显式命令即授权，不弹审批面板；共用校验（去重、500 字/条、
+  8 KB 上限）与 CAS，并记独立审计 `team.memory.remember`（`actor=user`、`principal=<用户>`，detail 带
+  `session_id`/`path`/`entry`/`user`）。
+- 不做自动提炼：团队记忆必须显式提升。
+
 ## 文件格式
 
 无固定 schema，约定每条一行：

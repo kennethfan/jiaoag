@@ -263,7 +263,7 @@ func (a *App) newAgent(sess domain.Session, deps *RuntimeDeps, requested []strin
 		SkillBodies:    bodies,
 		ProjectPrompts: projectLayers(proj),
 		TeamPrompts:    teamLayers(teamAssets),
-		TeamMemory:     teamMemory(teamAssets),
+		TeamMemory:     teamMemoryText(teamAssets, deps.TeamDir, ws.Root(), deps.Logger),
 		SessionPrompt:  sess.PromptAppend,
 		MaxRounds:      deps.MaxRounds,
 		WriteApproval:  deps.WriteApproval,

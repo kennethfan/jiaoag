@@ -337,6 +337,7 @@ make demo-mcp
 | v2.94 | 会话只读共享：默认私有，`/share` 后同工作区成员只读订阅事件；非所有者写命令 forbidden，撤回共享断开旁观者（ADR-0070） | ✅ |
 | v2.95 | 审计归因：`audit.principal` 与 `approvals.resolved_by` 落库，`jiaoag events` / `audit.tail` 导出带操作人；`actor` 枚举不变 | ✅ |
 | v2.96 | 团队资产 `team.dir`：加载 prompts/skills/memory.md（机器 < 团队 < 项目），进系统提示与扩展指纹，`/status` 显示摘要（ADR-0071） | ✅ |
+| v2.97 | 提升团队记忆：`remember` 加 `target: project\|team`（强制审批）；TUI `/team-remember` 直接追加+审计；未配 `team.dir` 兜底 `.jiaoag/memory/team.md`（ADR-0071） | ✅ |
 
 ## 安全边界
 

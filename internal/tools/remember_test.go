@@ -109,3 +109,79 @@ func TestRememberRejectsOversizedFile(t *testing.T) {
 		t.Fatalf("超过总量上限应被拒绝，得到 %v", err)
 	}
 }
+
+func rememberCallWithTarget(text, target string) tools.Call {
+	return tools.Call{ID: "c1", Name: "remember", Args: jsonArgs(`{"text":` + strconv.Quote(text) + `,"target":` + strconv.Quote(target) + `}`)}
+}
+
+// target=team 且配了 team.dir：写入团队目录 memory.md，展示路径是 team.dir/memory.md，
+// 且强制人工审批（不受 write_approval / 临时目录免审影响）。
+func TestRememberTeamTargetUsesTeamDir(t *testing.T) {
+	ws, err := workspace.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	teamDir := filepath.Join(t.TempDir(), "team-config")
+	if err := os.MkdirAll(teamDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tool := tools.NewRememberWithTeam(ws, teamDir)
+	prepared, err := tool.Prepare(context.Background(), rememberCallWithTarget("团队约定：先跑 make check", "team"))
+	if err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+	ch := prepared.Change
+	if ch == nil {
+		t.Fatal("remember target=team 必须给出 Change")
+	}
+	if ch.Path != "team.dir/memory.md" || ch.Rel != "memory.md" || ch.Base != teamDir {
+		t.Fatalf("Change 落点 = Path %q Rel %q Base %q", ch.Path, ch.Rel, ch.Base)
+	}
+	if !ch.RequireApproval {
+		t.Fatal("团队记忆写入必须强制审批")
+	}
+	if !strings.Contains(string(ch.NewContent), "团队约定：先跑 make check") || !strings.Contains(ch.Diff, "+- ") {
+		t.Fatalf("团队成员/diff 不符：%q\n%s", ch.NewContent, ch.Diff)
+	}
+	if _, err := os.Stat(filepath.Join(teamDir, "memory.md")); !os.IsNotExist(err) {
+		t.Fatalf("Prepare 不应落盘：%v", err)
+	}
+}
+
+// target=team 且未配 team.dir：退回工作区 .jiaoag/memory/team.md（仍必须审批）。
+
+func TestRememberTeamTargetFallsBackToProjectFile(t *testing.T) {
+	ws, tool := rememberTool(t)
+	prepared, err := tool.Prepare(context.Background(), rememberCallWithTarget("项目内团队记忆", "team"))
+	if err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+	ch := prepared.Change
+	if ch.Path != ".jiaoag/memory/team.md" || ch.Rel != ".jiaoag/memory/team.md" || ch.Base != "" {
+		t.Fatalf("兜底落点 = Path %q Rel %q Base %q", ch.Path, ch.Rel, ch.Base)
+	}
+	if !ch.RequireApproval {
+		t.Fatal("兜底团队记忆写入也必须强制审批")
+	}
+	if _, err := os.Stat(filepath.Join(ws.Root(), ".jiaoag", "memory", "team.md")); !os.IsNotExist(err) {
+		t.Fatalf("Prepare 不应落盘：%v", err)
+	}
+}
+
+func TestRememberRejectsUnknownTarget(t *testing.T) {
+	_, tool := rememberTool(t)
+	if _, err := tool.Prepare(context.Background(), rememberCallWithTarget("x", "global")); err == nil || !strings.Contains(err.Error(), "target") {
+		t.Fatalf("非法 target 应被拒绝，得到 %v", err)
+	}
+}
+
+func TestRememberProjectTargetDoesNotRequireApproval(t *testing.T) {
+	_, tool := rememberTool(t)
+	prepared, err := tool.Prepare(context.Background(), rememberCall("普通记忆"))
+	if err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+	if prepared.Change.RequireApproval {
+		t.Fatal("project 目标不该强制审批（仍按 write_approval 规则）")
+	}
+}

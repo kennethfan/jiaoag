@@ -266,6 +266,33 @@ func (c *Core) SessionShare(ctx context.Context, p Principal, in protocol.Sessio
 	return sessionPayload(sess), nil
 }
 
+// TeamRemember 直接追加一条团队记忆（TUI /team-remember，ADR-0071）。
+//
+// 人类显式命令即为授权，不走任务里的 diff 审批；但它仍然是写操作：只读令牌
+// 与非会话所有者都会被拦下，落盘前有校验、CAS 与独立审计。
+func (c *Core) TeamRemember(ctx context.Context, p Principal, in protocol.TeamRememberPayload) (protocol.TeamRememberedPayload, error) {
+	if err := c.guardWrite(p, protocol.TypeTeamRemember); err != nil {
+		return protocol.TeamRememberedPayload{}, err
+	}
+	if c.app == nil {
+		return protocol.TeamRememberedPayload{}, &Error{Code: protocol.CodeUnsupported, Message: "服务端尚未接入会话存储"}
+	}
+	if in.SessionID == "" {
+		return protocol.TeamRememberedPayload{}, badRequest("缺少 session_id")
+	}
+	if err := c.requireSessionOwner(ctx, p, in.SessionID, protocol.TypeTeamRemember); err != nil {
+		return protocol.TeamRememberedPayload{}, err
+	}
+	path, entry, err := c.app.TeamRemember(ctx, domain.SessionID(in.SessionID), in.Text, p.User)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return protocol.TeamRememberedPayload{}, notFound(err)
+		}
+		return protocol.TeamRememberedPayload{}, badRequest("%s", err)
+	}
+	return protocol.TeamRememberedPayload{Path: path, Entry: entry}, nil
+}
+
 func (c *Core) SessionDelete(ctx context.Context, p Principal, in protocol.SessionDeletePayload) error {
 	if err := c.guardWrite(p, protocol.TypeSessionDelete); err != nil {
 		return err

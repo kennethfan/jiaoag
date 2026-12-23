@@ -32,4 +32,9 @@ func TestStatusPanelShowsTeamAssets(t *testing.T) {
 	if got := statusValue(empty, "团队资产"); got != "未配置" {
 		t.Fatalf("未配置团队目录时应显示「未配置」，实际 %q", got)
 	}
+
+	fallback := statusRows(protocol.RuntimeInfoPayload{TeamMemory: true})
+	if got := statusValue(fallback, "团队资产"); got != ".jiaoag/memory/team.md · 记忆 1 份" {
+		t.Fatalf("项目内兜底团队记忆显示 = %q", got)
+	}
 }

@@ -32,6 +32,10 @@ const (
 // 判定顺序：模式 → 是否落在允许的根内 → 是否命中敏感路径。任何一步不确定
 // 都返回 false，让调用方走原来的审批流。
 func (a *Agent) autoWrite(change *tools.Change) (bool, string) {
+	if change.RequireApproval {
+		// 团队记忆等显式要求审批的改动：任何模式、任何目录都不免审。
+		return false, ""
+	}
 	switch a.opts.WriteApproval {
 	case WriteApprovalOff:
 		return true, "write_approval=off"

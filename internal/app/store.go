@@ -40,6 +40,8 @@ type Store interface {
 
 	// Apply 原子地应用一次状态迁移：校验迁移、更新投影、写审计、追加事件。
 	Apply(ctx context.Context, tr domain.Transition) ([]domain.Event, error)
+	// AppendAudit 追加一条独立审计（如 /team-remember 的人工写入）。
+	AppendAudit(ctx context.Context, record domain.AuditRecord) error
 
 	// GetApproval 读取审批；不存在时返回 domain.ErrNotFound。
 	GetApproval(ctx context.Context, id domain.ApprovalID) (domain.Approval, error)

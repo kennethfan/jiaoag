@@ -1,6 +1,6 @@
 # ADR-0071：团队资产目录（team.dir）与团队记忆层
 
-- 状态：已采纳（v2.96，团队协作 #18）
+- 状态：已采纳（v2.96，团队协作 #18；v2.97，团队协作 #19 补团队记忆写入）
 - 日期：2026-12-21
 - 相关：ADR-0025（项目级扩展）、ADR-0012（提示分层与冻结）、ADR-0023（技能包）、`docs/design/team-collaboration.md`
 
@@ -30,12 +30,26 @@
    **不需要交互确认**；加载出错（目录删了、某文件读不了）只记录告警并跳过坏项，不让任务失败。
 7. 目录发现与加载实现为独立的「团队」模块（纯读，不写盘、不建目录），供装配层使用；
    服务端下发资产包留待后续（来源接口可按本模块扩展）。
+8. 团队记忆写入（v2.97 补记）走两条路径，不做自动提炼：
+   - 模型经 `remember` 工具显式提升：schema 加 `target: project | team`（默认 `project`）。
+     `team` 落点：配了 `team.dir` 写 `<team.dir>/memory.md`（审批/审计显示为
+     `team.dir/memory.md`）；未配置写工作区 `.jiaoag/memory/team.md`。仍产出 diff → 审批 → CAS，
+     且该提案强制人工审批（`Change.RequireApproval`），不受 `write_approval=off` 或临时目录免审影响。
+   - 人类在 TUI 用 `/team-remember <内容>`（RPC `team.remember` / `team.remembered`）直接追加：
+     显式命令即授权，不弹审批面板；复用同一套校验（空白折叠、空/超 500 字拒绝、重复拒绝、
+     追加后 ≤ 8 KB），写前用快照比对做 CAS（并发修改最多重试 3 次）。仅会话所有者且可写令牌
+     可调用，共享只读视图/非所有者/只读令牌 forbidden。写入留独立审计：`actor=user`、
+     `principal=<用户>`、`action=team.memory.remember`，detail 含 `session_id`/`path`/`entry`/`user`。
+9. 团队记忆注入与观测：配了 `team.dir` 只读 `<team.dir>/memory.md`；未配置时读工作区
+   `.jiaoag/memory/team.md` 作为同等的 `team:memory` 层（两者不叠加）。未配置 `team.dir`
+   但存在兜底团队记忆时，`/status` 的「团队资产」行显示 `.jiaoag/memory/team.md · 记忆 1 份`。
 
 ## 后果
 
 - 用 `team.dir` 的团队成员会得到一致的提示、技能索引与团队记忆；项目级同名技能仍可覆盖。
 - `team.dir` 不进任务 hash 的只有目录路径本身；内容变化会改变系统提示与 digest，事后可追溯。
-- 团队记忆的写入（「提升为团队记忆」的 `remember target: team` 与 `/team-remember`）是下一张单。
+- 团队记忆写入可追溯：模型路径走审批与 `write.applied` 审计；`/team-remember` 走独立
+  `team.memory.remember` 审计（含会话与用户）。团队记忆改动会改变系统提示哈希与 `extensions_digest`。
 - 不做服务端下发/自动同步；团队目录位置配错在启动校验时直接报错。
 
 ## 备选方案
@@ -43,3 +57,5 @@
 - 只靠每个项目仓库内提交：跨项目的共同约定没有载体。
 - 自动从远端拉取/推送：引入网络与合并冲突，超出「共享资产」范围。
 - 与项目级扩展同样走信任确认：团队目录是用户显式配置的本机可信路径，多一道确认只是噪音。
+- 让 `/team-remember` 也走审批：审批对象绑定任务，脱离任务的独立提案要另造一套状态机；
+  人类显式输入命令本身即授权，复用校验 + CAS + 独立审计已足够。

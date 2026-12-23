@@ -260,6 +260,25 @@ func (s *Server) handleSessionPrompt(ctx context.Context, c *clientConn, env pro
 	s.reply(ctx, c, protocol.TypeSessionPrompted, out, p.SessionID)
 }
 
+func (s *Server) handleTeamRemember(ctx context.Context, c *clientConn, env protocol.Envelope) {
+	if !s.requireCore(ctx, c) {
+		return
+	}
+	var p protocol.TeamRememberPayload
+	if !s.decode(ctx, c, env, &p) {
+		return
+	}
+	if p.SessionID == "" {
+		p.SessionID = env.SessionID
+	}
+	out, err := s.core.TeamRemember(ctx, c.principal(), p)
+	if err != nil {
+		s.fail(ctx, c, err)
+		return
+	}
+	s.reply(ctx, c, protocol.TypeTeamRemembered, out, p.SessionID)
+}
+
 func (s *Server) handleSessionMode(ctx context.Context, c *clientConn, env protocol.Envelope) {
 	if !s.requireCore(ctx, c) {
 		return

@@ -1130,6 +1130,24 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 				Text:      body,
 			})
 		}
+		// /team-remember <内容> 直接追加一条团队记忆（配了 team.dir 写团队目录，
+		// 否则写工作区 .jiaoag/memory/team.md）；人类显式命令即为授权。
+		if text == "/team-remember" || strings.HasPrefix(text, "/team-remember ") {
+			body := strings.TrimSpace(strings.TrimPrefix(text, "/team-remember"))
+			m.input = ""
+			if body == "" {
+				m.appendLine("用法：/team-remember <要追加的团队记忆>")
+				return m, nil
+			}
+			if m.readOnlyView() {
+				m.appendLine("⚠ 只读查看：共享会话不能改团队记忆")
+				return m, nil
+			}
+			return m, sendCmd(m.conn, protocol.TypeTeamRemember, protocol.TeamRememberPayload{
+				SessionID: m.sessionID,
+				Text:      body,
+			})
+		}
 		// /rename <标题> 直接改当前会话；不带参数则把现标题填进输入行，
 		// 免去为一句话去开面板再退出来。
 		if text == "/rename" || strings.HasPrefix(text, "/rename ") {
@@ -1275,6 +1293,13 @@ func (m *Model) handleEnvelope(env protocol.Envelope) tea.Cmd {
 			} else {
 				m.appendLine("会话附加提示已更新（之后的任务生效）：" + compactPrompt(p.PromptAppend))
 			}
+		}
+		return nil
+
+	case protocol.TypeTeamRemembered:
+		var p protocol.TeamRememberedPayload
+		if err := env.Decode(&p); err == nil {
+			m.appendLine("已追加到 " + p.Path + "：" + p.Entry)
 		}
 		return nil
 
@@ -2862,6 +2887,7 @@ func (m *Model) helpRows() [][2]string {
 		{"/share /unshare", "把当前会话只读共享给同工作区成员 / 撤回共享"},
 		{"shift+tab", "循环切换工作模式"},
 		{"/prompt", "设本会话的附加系统提示（不带参数看当前值，- 清空）"},
+		{"/team-remember", "追加一条团队记忆（直接写入，带审计）"},
 		{"/trust", "信任并加载项目级扩展（AGENTS.md / .jiaoag）"},
 		{"/untrust", "撤销信任，不再加载项目级扩展"},
 		{"!cmd", "在本机执行命令（不进模型、不审计）"},

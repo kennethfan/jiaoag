@@ -720,7 +720,7 @@ func (a *Agent) system() (prompt.Result, error) {
 		// 团队记忆与工作区记忆各占一层：来源不同、可追溯，项目记忆排在后面。
 		layers = append(append([]prompt.Layer(nil), layers...), prompt.Layer{
 			Source: "team:memory",
-			Text:   "## 团队记忆（team.dir/memory.md）\n\n" + text,
+			Text:   "## 团队记忆\n\n" + text,
 		})
 	}
 	if section := memory.Section(a.opts.Memory); section != "" {

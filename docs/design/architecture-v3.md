@@ -53,6 +53,7 @@
 | `internal/prompt` | 提示词分层装配、`{{var}}` 白名单、层来源与 hash |
 | `internal/skills` | `SKILL.md` 发现与按需加载；索引常驻、正文懒取；`disable-model-invocation` 只允许手动 |
 | `internal/project` | 项目级扩展发现：`AGENTS.md`、`.jiaoag/prompts`、`.jiaoag/skills`、`.agents/skills`、`.jiaoag/mcp.yaml` |
+| `internal/team` | 团队资产发现（`team.dir` 的 prompts/skills/memory）与团队记忆落点/追加/读取（ADR-0071） |
 | `internal/memory` | 跨会话记忆：工作区 `MEMORY.md` 的读取、截断与提示层包装 |
 | `internal/mcp` | MCP stdio 客户端与工具源：连接缓存、命名清洗、工具过滤、外部工具审批 |
 | `internal/plugin` | 第三方 stdio 插件宿主：换行分隔 JSON-RPC，插件只声明意图 |
@@ -194,6 +195,7 @@ workspace:memory    MEMORY.md（主根 ≤8 KB；挂附加根时最多 16 KB，�
 - 会话提示由 `/prompt` 或 `jiaoag sessions prompt` 设置，粘性生效、只影响之后的任务（ADR-0062）。
 - 会话工作模式（`sessions.mode`，ADR-0068）：`plan` 只装只读内置工具（写入/命令/后台进程/remember/插件来源都不装，MCP 保留），`code` 工具同 `work` 但提示要求直接动手并自测；三档都不放宽审批。切换走 `session.mode`，落 `session.updated` 事件。
 - 团队资产（`team.dir`）：提示/技能/记忆分别以 `team:*`、团队技能目录（优先级 机器 < 团队 < 项目）、`team:memory` 进入上下文；资产摘要计入任务指纹与 `/status`「团队资产」行（ADR-0071）。
+- 团队记忆写入：模型 `remember target:team` 产出 diff 并强制人工审批；人类 `/team-remember`（`team.remember`）直接追加并记独立审计 `team.memory.remember`（ADR-0071）。
 - 技能、团队提示/记忆、项目提示、会话提示、记忆都进 `prompt.Hash`，任务提交时冻结为 `system_prompt_hash`；与工具注册表、规则集、后端名合成 `extensions_digest`。
 - 附加根的项目级扩展与主根一起确认（ADR-0055）：提示与记忆主根在前、共享总预算；技能与 MCP 主根在后（同名胜出）。
 
@@ -253,6 +255,7 @@ workspace:memory    MEMORY.md（主根 ≤8 KB；挂附加根时最多 16 KB，�
 | 移动端审批 | 飞书群里点按钮、钉钉/企微回复 1/2 即裁决（长连接，不需公网，ADR-0064/0065）；或通知里的链接带一次性票据（HMAC、默认 30m、只覆盖一条审批、只能 `allow_once`/`deny`）；票据在 WS 上是受限身份，只许 `approval.resolve`（ADR-0063） |
 | 访问令牌 | 库里的 sha256 为唯一真相（配置只在库空时播种）；每令牌 `server.token_rate_limit` 次/分钟；轮换/吊销靠版本号轮询，≤2s 生效 |
 | 会话共享 | 默认私有（会话有 owner，取创建时用户）；`/share` 只读共享给同工作区成员（`sessions.shared`）；非所有者写命令一律 forbidden；撤回共享经 `session.updated{shared:false}` 事件断开旁观者订阅（ADR-0070） |
+| 团队资产 | 可选 `team.dir` 提供跨项目 prompts/skills/memory（优先级 机器 < 团队 < 项目）；团队记忆写 `team.dir/memory.md`，未配置时兜底工作区 `.jiaoag/memory/team.md`；模型 `remember target:team` 强制审批，人类 `/team-remember` 直接追加并审计（ADR-0071） |
 | 认证 | 命名令牌 `server.tokens[]`：每令牌绑 `user` + `role`（admin / member / viewer，旧 `read_only` 推断为 viewer）；`Principal` 贯穿契约层；hello 回身份；SIGHUP 热重载；只读令牌在契约层被拦写（ADR-0069） |
 | 文件 | 路径越界防护；`.git` 拒写；写入走 diff + CAS；敏感路径（`.env*`、密钥、`AGENTS.md`、`Makefile` 等）始终审批 |
 | 本会话放行 | `allow_session` 按同类操作放宽：写入按目录、构建命令按程序+子命令；敏感路径、shell、发布类子命令只精确；`/allow` 可查可撤（ADR-0067） |
