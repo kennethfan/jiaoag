@@ -19,6 +19,7 @@ import (
 	"github.com/kennethfan/jiaoag/internal/cli/policy"
 	"github.com/kennethfan/jiaoag/internal/cli/serve"
 	"github.com/kennethfan/jiaoag/internal/cli/sessions"
+	"github.com/kennethfan/jiaoag/internal/cli/team"
 	"github.com/kennethfan/jiaoag/internal/cli/tui"
 )
 
@@ -34,6 +35,7 @@ const usageText = `jiaoag — 单用户编码 agent
   jiaoag config path|show|check  查看与校验配置（set/edit 可修改）
   jiaoag admin prune             按保留期删除过期会话（运维）
   jiaoag admin token             管理访问令牌：list / create / rotate / revoke
+  jiaoag team status|users|sessions 只读团队视图：团队资产、令牌用户与共享会话
   jiaoag demo [参数]             真实 provider 冒烟（开发用）
   jiaoag plugin-example          参考插件，走 stdio JSON-RPC（开发用）
   jiaoag help                    显示这段说明
@@ -58,7 +60,7 @@ func main() {
 		return
 	}
 	switch args[0] {
-	case "serve", "tui", "events", "sessions", "policy", "config", "admin", "demo", "plugin-example":
+	case "serve", "tui", "events", "sessions", "policy", "config", "admin", "team", "demo", "plugin-example":
 		dispatch(args[0], args[1:])
 	default:
 		fmt.Fprintf(os.Stderr, "jiaoag: 未知子命令 %q\n\n%s\n", args[0], usageText)
@@ -85,6 +87,8 @@ func dispatch(sub string, rest []string) {
 		config.Main()
 	case "admin":
 		admin.Main()
+	case "team":
+		team.Main()
 	case "demo":
 		demo.Main()
 	case "plugin-example":

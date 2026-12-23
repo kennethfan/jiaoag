@@ -74,6 +74,27 @@ team-config/
    `actor=user`、`principal=<用户>`、`action=team.memory.remember`，detail 含
    `session_id`、`path`、`entry`、`user`。TUI 回执显示「已追加到 <路径>：<条目>」。
 
+## 命令行只读视图（`jiaoag team`）
+
+不需要启动服务端，`users`/`sessions` 直连数据库（只读打开，不建库不迁移；库未初始化时提示
+「先启动一次 jiaoag」）：
+
+```bash
+jiaoag team status                     # team.dir 配置、摘要（提示/技能/记忆数）、当前令牌用户与角色
+jiaoag team users                      # 令牌名、用户、角色、权限（绝不显示明文或哈希）
+jiaoag team sessions --shared          # 当前工作区的共享会话
+jiaoag team sessions --shared -all     # 所有工作区的共享会话
+jiaoag team sessions -workspace ~/repo # 指定工作区
+jiaoag team users -format json         # 任何子命令都支持 -format text|json；-db 可指定库路径
+```
+
+- `status` 不打开数据库：配置 `team.dir` 时复用 `team.Discover` 的摘要；未配置时探测当前目录
+  `.jiaoag/memory/team.md`；当前身份按 `ClientToken` 规则取配置里的可写令牌。
+- `users` 以库为准：库里令牌表非空时只列未吊销行（角色为空按只读推断）；为空回退到配置令牌。
+- `sessions` 的 `-workspace`/`-all` 过滤与 `jiaoag sessions list` 一致；`--shared` 只留共享会话。
+- 帮助：`jiaoag team`、`jiaoag team -h`、各子命令 `-h`；未知子命令/非法 flag/未知格式退出码 2，
+  业务错误（配置、数据库）退出码 1。
+
 ## 边界
 
 - 加载失败（目录被删、某文件读不了）只告警并跳过坏项，不让任务失败；配置校验仍会在启动时

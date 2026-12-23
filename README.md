@@ -338,6 +338,7 @@ make demo-mcp
 | v2.95 | 审计归因：`audit.principal` 与 `approvals.resolved_by` 落库，`jiaoag events` / `audit.tail` 导出带操作人；`actor` 枚举不变 | ✅ |
 | v2.96 | 团队资产 `team.dir`：加载 prompts/skills/memory.md（机器 < 团队 < 项目），进系统提示与扩展指纹，`/status` 显示摘要（ADR-0071） | ✅ |
 | v2.97 | 提升团队记忆：`remember` 加 `target: project\|team`（强制审批）；TUI `/team-remember` 直接追加+审计；未配 `team.dir` 兜底 `.jiaoag/memory/team.md`（ADR-0071） | ✅ |
+| v2.98 | `jiaoag team` 只读子命令：`status`（团队目录/摘要/当前身份）、`users`（令牌用户与角色，以库为准、不回显凭据）、`sessions --shared`；直连只读库，支持 `-format json`（ADR-0072） | ✅ |
 
 ## 安全边界
 
